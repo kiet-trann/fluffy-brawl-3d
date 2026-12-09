@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Baloo 2', 'Nunito', cursive, sans-serif;
+  }
+}
+
+.toy-card {
+  background: rgba(255, 252, 245, 0.94);
+  color: #1f2430;
+  border: 3px solid #1f2430;
+  box-shadow: 0 6px 0 #1f2430, 0 14px 32px rgba(10, 18, 36, 0.35);
+}
+
+.toy-card-dark {
+  background: rgba(18, 28, 46, 0.92);
+  color: #f8fafc;
+  border: 3px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 6px 0 rgba(5, 10, 20, 0.75), 0 16px 36px rgba(0, 0, 0, 0.4);
+}
+
+.toy-btn {
+  border: 3px solid #1f2430;
+  box-shadow: 0 4px 0 #1f2430;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+}
+
+.toy-btn:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 #1f2430;
+}
+
+.toy-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #1f2430;
+}
+
+.toy-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.text-stroke {
+  text-shadow:
+    -2px -2px 0 #1f2430,
+     2px -2px 0 #1f2430,
+    -2px  2px 0 #1f2430,
+     2px  2px 0 #1f2430,
+     0px  4px 0 #1f2430;
+}
+
+.text-stroke-sm {
+  text-shadow:
+    -1.5px -1.5px 0 #1f2430,
+     1.5px -1.5px 0 #1f2430,
+    -1.5px  1.5px 0 #1f2430,
+     1.5px  1.5px 0 #1f2430;
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.animate-float {
+  animation: floatSlow 3s ease-in-out infinite;
+}
+
+@keyframes popIn {
+  0% { transform: scale(0.75); opacity: 0; }
+  75% { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.animate-pop {
+  animation: popIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
