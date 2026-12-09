@@ -144,6 +144,7 @@ export interface PlayerInput {
   punch: boolean;
   grab: boolean;
   dash: boolean;
+  aimAngle?: number; // Optional mouse skillshot aim direction (LoL style!)
   // Spectator sabotage throw target
   specX: number;
   specZ: number;

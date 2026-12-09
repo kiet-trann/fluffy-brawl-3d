@@ -64,6 +64,8 @@ export class GameRenderer {
   private playerLabels = new Map<string, NameSpriteEntry>();
   private playerLerpPos = new Map<string, THREE.Vector3>();
   private playerLerpQuat = new Map<string, THREE.Quaternion>();
+  private playerStridePhase = new Map<string, number>();
+  private playerDustTimer = new Map<string, number>();
 
   private itemMeshes = new Map<string, { group: THREE.Group; type: WeaponType }>();
   private gummyMeshes = new Map<string, THREE.Group>();
@@ -71,6 +73,13 @@ export class GameRenderer {
   private ballMesh: THREE.Group | null = null;
 
   private specReticle: THREE.Group;
+  private moveMarker: THREE.Group;
+  private movePulseRing: THREE.Mesh;
+  private moveMarkerPulse = 0;
+  private raycaster = new THREE.Raycaster();
+  private ndc = new THREE.Vector2();
+  private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.76);
+  private rayHit = new THREE.Vector3();
 
   private particlePool: PooledParticle[] = [];
   private particleMaterials = new Map<string, THREE.MeshBasicMaterial>();
@@ -81,9 +90,8 @@ export class GameRenderer {
   private animTime = 0;
   private clouds: THREE.Group[] = [];
 
-  // Reusable scratch math objects (ZERO per-frame allocations!)
   private camTarget = new THREE.Vector3(0, 0.5, 0);
-  private camPos = new THREE.Vector3(0, 16, 18);
+  private camPos = new THREE.Vector3(0, 20, 22);
   private scratchTarget = new THREE.Vector3();
   private scratchPos = new THREE.Vector3();
   private scratchDesired = new THREE.Vector3();
@@ -108,13 +116,13 @@ export class GameRenderer {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog('#bae6fd', 44, 108);
+    this.scene.fog = new THREE.Fog('#bae6fd', 56, 130);
 
     this.camera = new THREE.PerspectiveCamera(
-      43,
+      44,
       container.clientWidth / Math.max(container.clientHeight, 1),
       0.5,
-      160
+      190
     );
     this.camera.position.copy(this.camPos);
 
@@ -126,12 +134,12 @@ export class GameRenderer {
     // Spectator aiming reticle
     this.specReticle = new THREE.Group();
     const outer = new THREE.Mesh(
-      new THREE.RingGeometry(0.85, 1.12, 24),
+      new THREE.RingGeometry(0.95, 1.25, 24),
       new THREE.MeshBasicMaterial({ color: '#facc15', side: THREE.DoubleSide })
     );
     outer.rotation.x = -Math.PI / 2;
     const inner = new THREE.Mesh(
-      new THREE.CircleGeometry(0.25, 14),
+      new THREE.CircleGeometry(0.28, 14),
       new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide })
     );
     inner.rotation.x = -Math.PI / 2;
@@ -139,7 +147,60 @@ export class GameRenderer {
     this.specReticle.visible = false;
     this.scene.add(this.specReticle);
 
+    // League-of-Legends style emerald-green right-click move waypoint indicator!
+    this.moveMarker = new THREE.Group();
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.58, 24),
+      new THREE.MeshBasicMaterial({
+        color: '#4ade80',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    this.movePulseRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.18, 0.3, 20),
+      new THREE.MeshBasicMaterial({
+        color: '#bbf7d0',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      })
+    );
+    this.movePulseRing.rotation.x = -Math.PI / 2;
+    const centerDot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.12, 12),
+      new THREE.MeshBasicMaterial({ color: '#22c55e', side: THREE.DoubleSide, depthWrite: false })
+    );
+    centerDot.rotation.x = -Math.PI / 2;
+    this.moveMarker.add(outerRing, this.movePulseRing, centerDot);
+    this.moveMarker.visible = false;
+    this.scene.add(this.moveMarker);
+
     window.addEventListener('resize', this.handleResize);
+  }
+
+  // Project PC screen cursor coordinates directly onto the 3D arena floor!
+  public screenToWorldFloor(clientX: number, clientY: number): { x: number; z: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.floorPlane, this.rayHit);
+    if (!hit) return null;
+    return { x: hit.x, z: hit.z };
+  }
+
+  public setMouseMarker(x: number, z: number, visible: boolean, triggerPulse = false) {
+    this.moveMarker.visible = visible;
+    if (visible) {
+      this.moveMarker.position.set(x, 0.055, z);
+      if (triggerPulse) this.moveMarkerPulse = 1.0;
+    }
   }
 
   public setQuality(q: QualityLevel) {
@@ -157,18 +218,17 @@ export class GameRenderer {
   }
 
   private setupLights() {
-    // Warm sunlit Party Animals studio/outdoor lighting
     const hemi = new THREE.HemisphereLight('#fffdf5', '#38bdf8', 0.95);
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight('#fff5db', 1.45);
-    sun.position.set(16, 26, 18);
+    sun.position.set(20, 32, 22);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 1024;
     sun.shadow.mapSize.height = 1024;
     sun.shadow.camera.near = 6;
-    sun.shadow.camera.far = 68;
-    const d = 19;
+    sun.shadow.camera.far = 85;
+    const d = 26;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
@@ -178,22 +238,22 @@ export class GameRenderer {
     this.scene.add(sun);
 
     const rim = new THREE.DirectionalLight('#93c5fd', 0.55);
-    rim.position.set(-18, 12, -16);
+    rim.position.set(-22, 14, -20);
     this.scene.add(rim);
   }
 
   private setupClouds() {
     const cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-    const geo = new THREE.SphereGeometry(2.1, 8, 8);
-    for (let i = 0; i < 7; i++) {
+    const geo = new THREE.SphereGeometry(2.4, 8, 8);
+    for (let i = 0; i < 8; i++) {
       const g = new THREE.Group();
       for (let j = 0; j < 4; j++) {
         const puff = new THREE.Mesh(geo, cloudMat);
-        puff.position.set((j - 1.5) * 1.45, (j % 2) * 0.45, (j % 3 - 1) * 0.4);
+        puff.position.set((j - 1.5) * 1.6, (j % 2) * 0.5, (j % 3 - 1) * 0.45);
         puff.scale.set(0.85 + (j % 2) * 0.25, 0.58, 0.85);
         g.add(puff);
       }
-      g.position.set((Math.random() - 0.5) * 65, 13 + Math.random() * 6, -24 - Math.random() * 24);
+      g.position.set((Math.random() - 0.5) * 85, 16 + Math.random() * 7, -30 - Math.random() * 28);
       this.clouds.push(g);
       this.scene.add(g);
     }
@@ -201,7 +261,7 @@ export class GameRenderer {
 
   private setupParticlePool() {
     const defaultMat = this.getParticleMat('#fde047');
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 84; i++) {
       const mesh = new THREE.Mesh(this.particleGeo, defaultMat);
       mesh.visible = false;
       this.scene.add(mesh);
@@ -237,41 +297,14 @@ export class GameRenderer {
     this.renderer.setSize(w, h);
   };
 
-  private clearDynamicEntities() {
-    for (const rig of this.playerRigs.values()) {
-      this.scene.remove(rig.root);
-      this.scene.remove(rig.teamRing);
-      this.scene.remove(rig.blobShadow);
-    }
-    this.playerRigs.clear();
-    for (const lbl of this.playerLabels.values()) {
-      this.scene.remove(lbl.sprite);
-      lbl.tex.dispose();
-    }
-    this.playerLabels.clear();
-    this.playerLerpPos.clear();
-    this.playerLerpQuat.clear();
-
-    for (const it of this.itemMeshes.values()) this.scene.remove(it.group);
-    this.itemMeshes.clear();
-
-    for (const gm of this.gummyMeshes.values()) this.scene.remove(gm);
-    this.gummyMeshes.clear();
-
-    for (const pr of this.projMeshes.values()) this.scene.remove(pr);
-    this.projMeshes.clear();
-
-    if (this.ballMesh) this.ballMesh.visible = false;
-    this.specReticle.visible = false;
-  }
-
   private setSky(top: string, mid: string, horizon: string, fogColor: string) {
     if (this.skyDome) this.scene.remove(this.skyDome);
     this.skyDome = createSkyDome(top, mid, horizon);
     this.scene.add(this.skyDome);
-    this.scene.fog = new THREE.Fog(fogColor, 46, 112);
+    this.scene.fog = new THREE.Fog(fogColor, 58, 136);
   }
 
+  // Enlarged 3D Arenas matching engine.ts colliders 1-to-1!
   private buildMap(mapId: MapId) {
     while (this.mapGroup.children.length > 0) {
       this.mapGroup.remove(this.mapGroup.children[0]);
@@ -287,8 +320,7 @@ export class GameRenderer {
     if (mapId === 'submarine') {
       this.setSky('#1d4ed8', '#60a5fa', '#fef3c7', '#bfdbfe');
 
-      // 100% GPU Animated Ocean (waves + foam + glints, zero CPU cost!)
-      const waterGeo = new THREE.PlaneGeometry(140, 140, 48, 48);
+      const waterGeo = new THREE.PlaneGeometry(180, 180, 48, 48);
       waterGeo.rotateX(-Math.PI / 2);
       this.oceanMat = createOceanMaterial('#06b6d4', '#0369a1');
       this.oceanMesh = new THREE.Mesh(waterGeo, this.oceanMat);
@@ -300,63 +332,61 @@ export class GameRenderer {
       const trimMat = new THREE.MeshPhongMaterial({ color: '#ea580c', shininess: 45 });
       const brassMat = new THREE.MeshPhongMaterial({ color: '#fbbf24', shininess: 110, specular: '#ffffff' });
 
-      // Curved Submarine Hull sits cleanly BELOW the walkable steel deck (top at y = -0.38 < 0.0!)
-      const subBody = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.3, 15.6, 20), hullMat);
+      // Enlarged Submarine Hull (sits cleanly BELOW the 26 x 13 steel deck!)
+      const subBody = new THREE.Mesh(new THREE.CylinderGeometry(6.4, 6.2, 23.0, 22), hullMat);
       subBody.rotation.z = Math.PI / 2;
-      subBody.scale.set(0.62, 1.0, 1.04); // vertical radius = 4.4 * 0.62 = 2.73
-      subBody.position.set(0, -3.12, 0); // top = -3.12 + 2.73 = -0.39 (never pokes through deck!)
+      subBody.scale.set(0.45, 1.0, 1.08); // vertical half-height = 6.4 * 0.45 = 2.88
+      subBody.position.set(0, -3.3, 0); // top = -3.3 + 2.88 = -0.42 < 0.0!
       this.mapGroup.add(subBody);
 
-      [-7.8, 7.8].forEach((x) => {
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(4.35, 16, 14), hullMat);
-        cap.scale.set(0.75, 0.62, 1.04); // top = -3.12 + 2.70 = -0.42
-        cap.position.set(x, -3.12, 0);
+      [-11.5, 11.5].forEach((x) => {
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(6.3, 16, 14), hullMat);
+        cap.scale.set(0.68, 0.45, 1.08); // top = -3.3 + 2.84 = -0.46
+        cap.position.set(x, -3.3, 0);
         this.mapGroup.add(cap);
       });
 
-      // Glowing Portholes along submarine sides (below deck edge)
       const glassMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
-      [-4.8, -1.6, 1.6, 4.8].forEach((px) => {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.09, 8, 16), brassMat);
-        ring.position.set(px, -1.55, 4.22);
-        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.4, 14), glassMat);
-        glass.position.set(px, -1.55, 4.24);
+      [-7.5, -2.5, 2.5, 7.5].forEach((px) => {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.1, 8, 16), brassMat);
+        ring.position.set(px, -1.65, 6.65);
+        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.48, 14), glassMat);
+        glass.position.set(px, -1.65, 6.67);
         this.mapGroup.add(ring, glass);
       });
 
-      // Spinning brass propeller at stern!
       this.propellerGroup = new THREE.Group();
-      this.propellerGroup.position.set(-11.2, -2.5, 0);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.7, 10), brassMat);
+      this.propellerGroup.position.set(-15.9, -2.5, 0);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.85, 10), brassMat);
       hub.rotation.z = Math.PI / 2;
       this.propellerGroup.add(hub);
       for (let i = 0; i < 4; i++) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.8, 0.45), brassMat);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 0.55), brassMat);
         blade.rotation.x = (i * Math.PI) / 2;
-        blade.position.y = Math.cos((i * Math.PI) / 2) * 0.95;
-        blade.position.z = Math.sin((i * Math.PI) / 2) * 0.95;
+        blade.position.y = Math.cos((i * Math.PI) / 2) * 1.15;
+        blade.position.z = Math.sin((i * Math.PI) / 2) * 1.15;
         this.propellerGroup.add(blade);
       }
       this.mapGroup.add(this.propellerGroup);
 
-      // Textured Riveted Steel Walkable Deck (exact 17.6 x 8.2 matching cannon-es collider!)
+      // Enlarged Walkable Steel Deck: 26 x 13 (top exactly y = 0.0)
       const deckTex = getSubmarineDeckTexture();
       const deckMat = new THREE.MeshPhongMaterial({ map: deckTex, shininess: 35 });
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.7, 8.2), deckMat);
-      deck.position.set(0, -0.35, 0);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(26.0, 0.72, 13.0), deckMat);
+      deck.position.set(0, -0.36, 0);
       deck.receiveShadow = true;
       this.mapGroup.add(deck);
 
-      // Matching Physical Deck Railings (with wide broken middle openings for throws!)
+      // Matching Deck Railings (corners, wide open middle gap!)
       const railMat = new THREE.MeshPhongMaterial({ color: '#e2e8f0', shininess: 70 });
       const railSegments: [number, number, number][] = [
-        [-6.2, -3.98, 4.4],
-        [6.2, -3.98, 4.4],
-        [-6.2, 3.98, 4.4],
-        [6.2, 3.98, 4.4],
+        [-9.2, -6.36, 6.4],
+        [9.2, -6.36, 6.4],
+        [-9.2, 6.36, 6.4],
+        [9.2, 6.36, 6.4],
       ];
       for (const [rx, rz, len] of railSegments) {
-        const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, len, 8), railMat);
+        const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, len, 8), railMat);
         topBar.rotation.z = Math.PI / 2;
         topBar.position.set(rx, 0.78, rz);
         const midBar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, len, 8), railMat);
@@ -364,55 +394,55 @@ export class GameRenderer {
         midBar.position.set(rx, 0.42, rz);
         this.mapGroup.add(topBar, midBar);
         for (const px of [-len * 0.46, 0, len * 0.46]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.82, 8), darkSteelMat);
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.82, 8), darkSteelMat);
           post.position.set(rx + px, 0.41, rz);
           this.mapGroup.add(post);
         }
       }
 
-      // Conning tower + Life Buoy ring!
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.88, 2.7, 18), hullMat);
-      tower.position.set(0, 1.35, -2.5);
+      // Conning tower at (0, 1.5, -4.2)
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 2.15, 3.0, 18), hullMat);
+      tower.position.set(0, 1.5, -4.2);
       tower.castShadow = true;
       tower.receiveShadow = true;
       this.mapGroup.add(tower);
 
-      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.25, 16), darkSteelMat);
-      hatch.position.set(0, 2.75, -2.5);
+      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.25, 16), darkSteelMat);
+      hatch.position.set(0, 3.05, -4.2);
       this.mapGroup.add(hatch);
 
       const buoy = new THREE.Mesh(
-        new THREE.TorusGeometry(0.55, 0.17, 10, 18),
+        new THREE.TorusGeometry(0.62, 0.18, 10, 18),
         new THREE.MeshPhongMaterial({ color: '#ef4444', shininess: 40 })
       );
-      buoy.position.set(0, 1.45, -0.76);
+      buoy.position.set(0, 1.6, -2.18);
       this.mapGroup.add(buoy);
 
       this.periscopeGroup = new THREE.Group();
-      this.periscopeGroup.position.set(0, 2.85, -2.5);
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.75, 10), darkSteelMat);
-      pipe.position.y = 0.88;
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.36, 0.68), trimMat);
-      eye.position.set(0, 1.7, 0.24);
-      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.14, 12), new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
-      lens.position.set(0, 1.7, 0.59);
+      this.periscopeGroup.position.set(0, 3.15, -4.2);
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.85, 10), darkSteelMat);
+      pipe.position.y = 0.92;
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.38, 0.72), trimMat);
+      eye.position.set(0, 1.8, 0.24);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.15, 12), new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
+      lens.position.set(0, 1.8, 0.61);
       this.periscopeGroup.add(pipe, eye, lens);
       this.mapGroup.add(this.periscopeGroup);
 
-      // Flush steam vent grates on deck (no raised tripping blocks)
-      [-4.8, 4.8].forEach((vx) => {
+      // Flush steam vent grates at (-6.8, 1.0) & (6.8, 1.0)
+      [-6.8, 6.8].forEach((vx) => {
         const vent = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.08, 1.12, 0.05, 16),
+          new THREE.CylinderGeometry(1.3, 1.35, 0.05, 16),
           new THREE.MeshPhongMaterial({ color: '#475569', emissive: '#000000', shininess: 65 })
         );
-        vent.position.set(vx, 0.025, 0.5);
+        vent.position.set(vx, 0.025, 1.0);
         this.steamVentMeshes.push(vent);
         this.mapGroup.add(vent);
       });
     } else if (mapId === 'iceberg') {
       this.setSky('#0284c7', '#7dd3fc', '#f0f9ff', '#e0f2fe');
 
-      const waterGeo = new THREE.PlaneGeometry(140, 140, 44, 44);
+      const waterGeo = new THREE.PlaneGeometry(180, 180, 44, 44);
       waterGeo.rotateX(-Math.PI / 2);
       this.oceanMat = createOceanMaterial('#0284c7', '#0c4a6e');
       this.oceanMesh = new THREE.Mesh(waterGeo, this.oceanMat);
@@ -421,11 +451,11 @@ export class GameRenderer {
 
       const bergMat = new THREE.MeshPhongMaterial({ color: '#f0f9ff', shininess: 55, flatShading: true });
       [
-        [-22, -16, 4.8],
-        [24, -14, 5.5],
-        [-25, 10, 4.0],
-        [21, 14, 4.4],
-        [0, -24, 6.2],
+        [-28, -22, 5.8],
+        [30, -20, 6.5],
+        [-31, 14, 5.0],
+        [28, 18, 5.4],
+        [0, -32, 7.2],
       ].forEach(([bx, bz, s]) => {
         const berg = new THREE.Mesh(new THREE.ConeGeometry(s, s * 1.45, 6), bergMat);
         berg.position.set(bx, s * 0.28 - 2.0, bz);
@@ -434,24 +464,24 @@ export class GameRenderer {
     } else if (mapId === 'gummy_heist') {
       this.setSky('#ec4899', '#f9a8d4', '#fef3c7', '#fce7f3');
 
+      // Enlarged 34 x 20 Candy Arena
       const floor = new THREE.Mesh(
-        new THREE.BoxGeometry(24, 1.2, 14),
-        new THREE.MeshPhongMaterial({ map: getCandyFloorTexture(), shininess: 30 })
+        new THREE.BoxGeometry(34, 1.2, 20),
+        new THREE.MeshPhongMaterial({ map: getCandyFloorTexture(), shininess: 25 })
       );
       floor.position.y = -0.6;
       floor.receiveShadow = true;
       this.mapGroup.add(floor);
 
       const trim = new THREE.Mesh(
-        new THREE.BoxGeometry(24.7, 0.85, 14.7),
+        new THREE.BoxGeometry(34.8, 0.85, 20.8),
         new THREE.MeshPhongMaterial({ color: '#f472b6', shininess: 40 })
       );
       trim.position.y = -0.95;
       this.mapGroup.add(trim);
 
-      // Flush central golden pad (matches exact y=0 walkable floor, zero foot clipping!)
       const ped = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.6, 2.7, 0.04, 24),
+        new THREE.CylinderGeometry(3.4, 3.5, 0.04, 24),
         new THREE.MeshPhongMaterial({ color: '#fde047', shininess: 75 })
       );
       ped.position.y = 0.02;
@@ -459,11 +489,11 @@ export class GameRenderer {
       this.mapGroup.add(ped);
 
       [
-        { x: -9.5, color: '#ef4444', pad: '#fecaca' },
-        { x: 9.5, color: '#3b82f6', pad: '#bfdbfe' },
+        { x: -13.5, color: '#ef4444', pad: '#fecaca' },
+        { x: 13.5, color: '#3b82f6', pad: '#bfdbfe' },
       ].forEach((v) => {
         const zone = new THREE.Mesh(
-          new THREE.BoxGeometry(4.3, 0.03, 6.3),
+          new THREE.BoxGeometry(6.0, 0.03, 8.6),
           new THREE.MeshPhongMaterial({
             color: v.pad,
             emissive: v.color,
@@ -474,61 +504,61 @@ export class GameRenderer {
         this.mapGroup.add(zone);
 
         const backWall = new THREE.Mesh(
-          new THREE.BoxGeometry(0.4, 2.4, 6.2),
+          new THREE.BoxGeometry(0.45, 2.6, 8.6),
           new THREE.MeshPhongMaterial({ color: v.color, transparent: true, opacity: 0.72, shininess: 60 })
         );
-        backWall.position.set(v.x < 0 ? -11.8 : 11.8, 1.2, 0);
+        backWall.position.set(v.x < 0 ? -16.7 : 16.7, 1.3, 0);
         this.mapGroup.add(backWall);
 
-        [-2.9, 2.9].forEach((pz) => {
+        [-4.0, 4.0].forEach((pz) => {
           const pillar = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.45, 0.45, 2.5, 14),
+            new THREE.CylinderGeometry(0.55, 0.55, 2.6, 14),
             new THREE.MeshPhongMaterial({ color: v.color, shininess: 60 })
           );
-          pillar.position.set(v.x, 1.25, pz);
+          pillar.position.set(v.x, 1.3, pz);
           pillar.castShadow = true;
           const cap = new THREE.Mesh(
-            new THREE.SphereGeometry(0.52, 12, 10),
+            new THREE.SphereGeometry(0.62, 12, 10),
             new THREE.MeshPhongMaterial({ color: '#ffffff', shininess: 80 })
           );
-          cap.position.set(v.x, 2.55, pz);
+          cap.position.set(v.x, 2.65, pz);
           this.mapGroup.add(pillar, cap);
         });
       });
 
       [
-        [0, -4.6],
-        [0, 4.6],
+        [0, -6.4],
+        [0, 6.4],
       ].forEach(([bx, bz]) => {
         const bumper = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.02, 1.15, 1.3, 16),
+          new THREE.CylinderGeometry(1.22, 1.35, 1.4, 16),
           new THREE.MeshPhongMaterial({ color: '#a855f7', shininess: 95, specular: '#f5d0fe' })
         );
-        bumper.position.set(bx, 0.65, bz);
+        bumper.position.set(bx, 0.7, bz);
         bumper.castShadow = true;
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(1.06, 0.12, 8, 20),
+          new THREE.TorusGeometry(1.26, 0.14, 8, 20),
           new THREE.MeshBasicMaterial({ color: '#facc15' })
         );
         ring.rotation.x = Math.PI / 2;
-        ring.position.set(bx, 0.9, bz);
+        ring.position.set(bx, 0.95, bz);
         this.mapGroup.add(bumper, ring);
       });
     } else if (mapId === 'beast_ball') {
       this.setSky('#0284c7', '#38bdf8', '#fef9c3', '#bae6fd');
 
+      // Enlarged 36 x 22 Stadium Pitch
       const pitch = new THREE.Mesh(
-        new THREE.BoxGeometry(26, 1.0, 16),
+        new THREE.BoxGeometry(36, 1.0, 22),
         new THREE.MeshPhongMaterial({ map: getTurfTexture(), shininess: 18 })
       );
       pitch.position.y = -0.5;
       pitch.receiveShadow = true;
       this.mapGroup.add(pitch);
 
-      // Continuous turf floor inside both goal areas
-      [-14.1, 14.1].forEach((gx) => {
+      [-19.2, 19.2].forEach((gx) => {
         const goalFloor = new THREE.Mesh(
-          new THREE.BoxGeometry(2.0, 1.0, 7.2),
+          new THREE.BoxGeometry(2.4, 1.0, 9.2),
           new THREE.MeshLambertMaterial({ color: '#24ad4e' })
         );
         goalFloor.position.set(gx, -0.5, 0);
@@ -537,7 +567,7 @@ export class GameRenderer {
       });
 
       const border = new THREE.Mesh(
-        new THREE.BoxGeometry(27.2, 0.7, 17.2),
+        new THREE.BoxGeometry(37.4, 0.7, 23.4),
         new THREE.MeshLambertMaterial({ color: '#15803d' })
       );
       border.position.y = -0.82;
@@ -549,23 +579,23 @@ export class GameRenderer {
         opacity: 0.45,
         shininess: 80,
       });
-      [-8.2, 8.2].forEach((wz) => {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(26.4, 1.5, 0.35), wallMat);
-        wall.position.set(0, 0.75, wz);
+      [-11.2, 11.2].forEach((wz) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(36.4, 1.6, 0.35), wallMat);
+        wall.position.set(0, 0.8, wz);
         this.mapGroup.add(wall);
       });
 
-      [-13.2, 13.2].forEach((wx) => {
-        [-5.8, 5.8].forEach((wz) => {
-          const ew = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.5, 4.8), wallMat);
-          ew.position.set(wx, 0.75, wz);
+      [-18.2, 18.2].forEach((wx) => {
+        [-7.8, 7.8].forEach((wz) => {
+          const ew = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.6, 6.8), wallMat);
+          ew.position.set(wx, 0.8, wz);
           this.mapGroup.add(ew);
         });
       });
 
       [
-        { x: -13.2, dir: -1, color: '#ef4444' },
-        { x: 13.2, dir: 1, color: '#3b82f6' },
+        { x: -18.2, dir: -1, color: '#ef4444' },
+        { x: 18.2, dir: 1, color: '#3b82f6' },
       ].forEach((g) => {
         const postMat = new THREE.MeshPhongMaterial({ color: g.color, shininess: 60 });
         const netMat = new THREE.MeshBasicMaterial({
@@ -574,19 +604,19 @@ export class GameRenderer {
           opacity: 0.25,
           side: THREE.DoubleSide,
         });
-        [-3.4, 3.4].forEach((pz) => {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.4, 10), postMat);
-          post.position.set(g.x, 1.7, pz);
+        [-4.4, 4.4].forEach((pz) => {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 3.8, 10), postMat);
+          post.position.set(g.x, 1.9, pz);
           post.castShadow = true;
           this.mapGroup.add(post);
         });
-        const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 7.0, 10), postMat);
+        const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 9.0, 10), postMat);
         crossbar.rotation.x = Math.PI / 2;
-        crossbar.position.set(g.x, 3.4, 0);
+        crossbar.position.set(g.x, 3.8, 0);
         this.mapGroup.add(crossbar);
 
-        const netBack = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.3, 6.8), netMat);
-        netBack.position.set(g.x + g.dir * 0.95, 1.65, 0);
+        const netBack = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.7, 8.8), netMat);
+        netBack.position.set(g.x + g.dir * 1.15, 1.85, 0);
         this.mapGroup.add(netBack);
       });
     }
@@ -641,7 +671,7 @@ export class GameRenderer {
 
   private createGummyMesh(isGiant: boolean): THREE.Group {
     const g = new THREE.Group();
-    const s = isGiant ? 1.15 : 0.65;
+    const s = isGiant ? 1.2 : 0.7;
     const m = new THREE.MeshPhongMaterial({
       color: isGiant ? '#fbbf24' : '#ec4899',
       emissive: isGiant ? '#b45309' : '#9d174d',
@@ -669,7 +699,7 @@ export class GameRenderer {
   private createBallMesh(): THREE.Group {
     const g = new THREE.Group();
     const sphere = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.15, 2),
+      new THREE.IcosahedronGeometry(1.25, 2),
       new THREE.MeshPhongMaterial({ color: '#ffffff', shininess: 65 })
     );
     sphere.castShadow = true;
@@ -684,8 +714,8 @@ export class GameRenderer {
       [0, 0, -1],
     ];
     dirs.forEach(([dx, dy, dz]) => {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.08, 5), patchMat);
-      p.position.set(dx * 1.12, dy * 1.12, dz * 1.12);
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 5), patchMat);
+      p.position.set(dx * 1.22, dy * 1.22, dz * 1.22);
       p.lookAt(dx * 3, dy * 3, dz * 3);
       p.rotateX(Math.PI / 2);
       g.add(p);
@@ -693,7 +723,7 @@ export class GameRenderer {
     return g;
   }
 
-  private spawnBurst(x: number, y: number, z: number, color: string, count = 10, speed = 7) {
+  private spawnBurst(x: number, y: number, z: number, color: string, count = 10, speed = 7, scaleMult = 1) {
     const mat = this.getParticleMat(color);
     const targetCount = this.quality === 'fast' ? Math.ceil(count * 0.55) : count;
     let spawned = 0;
@@ -705,14 +735,14 @@ export class GameRenderer {
       pt.mesh.visible = true;
       pt.mesh.position.set(x, y, z);
       const a = Math.random() * Math.PI * 2;
-      const up = 2 + Math.random() * speed * 0.8;
+      const up = (1.5 + Math.random() * speed * 0.7) * scaleMult;
       const r = (0.3 + Math.random() * 0.7) * speed;
       pt.vx = Math.cos(a) * r;
       pt.vy = up;
       pt.vz = Math.sin(a) * r;
-      pt.maxLife = 0.45 + Math.random() * 0.3;
+      pt.maxLife = (0.4 + Math.random() * 0.25) * scaleMult;
       pt.life = pt.maxLife;
-      pt.scale0 = 0.65 + Math.random() * 0.75;
+      pt.scale0 = (0.65 + Math.random() * 0.7) * scaleMult;
       pt.mesh.scale.setScalar(pt.scale0);
       spawned++;
     }
@@ -795,7 +825,12 @@ export class GameRenderer {
     }
   }
 
-  public render(snapshot: MatchSnapshot | null, localPlayerId: string, dt: number) {
+  public render(
+    snapshot: MatchSnapshot | null,
+    localPlayerId: string,
+    dt: number,
+    isLocalHost = true
+  ) {
     this.animTime += dt;
 
     this.fpsFrames++;
@@ -806,26 +841,25 @@ export class GameRenderer {
       this.fpsAccum = 0;
     }
 
-    // Update GPU Ocean Shader time uniform (1 single float -> 0% CPU!)
-    if (this.oceanMat) {
-      this.oceanMat.uniforms.uTime.value = this.animTime;
-    }
-    if (this.propellerGroup) {
-      this.propellerGroup.rotation.x = this.animTime * 4.5;
+    if (this.oceanMat) this.oceanMat.uniforms.uTime.value = this.animTime;
+    if (this.propellerGroup) this.propellerGroup.rotation.x = this.animTime * 4.5;
+
+    // Animate LoL-style green right-click waypoint ring!
+    if (this.moveMarker.visible) {
+      this.moveMarkerPulse = Math.max(0, this.moveMarkerPulse - dt * 2.6);
+      const s = 0.7 + this.moveMarkerPulse * 1.15 + Math.sin(this.animTime * 8) * 0.1;
+      this.movePulseRing.scale.setScalar(s);
     }
 
     for (const c of this.clouds) {
       c.position.x += dt * 0.4;
-      if (c.position.x > 38) c.position.x = -38;
+      if (c.position.x > 46) c.position.x = -46;
     }
 
     if (!snapshot) {
-      if (this.playerRigs.size > 0 || this.itemMeshes.size > 0 || this.gummyMeshes.size > 0) {
-        this.clearDynamicEntities();
-      }
       if (this.currentMapId !== 'submarine') this.buildMap('submarine');
-      const a = this.animTime * 0.16;
-      this.camera.position.set(Math.sin(a) * 19.5, 11.5, Math.cos(a) * 19.5);
+      const a = this.animTime * 0.14;
+      this.camera.position.set(Math.sin(a) * 26, 15, Math.cos(a) * 26);
       this.camera.lookAt(0, 0.5, 0);
       if (this.oceanMesh) this.oceanMesh.position.y = -1.85;
       this.renderer.render(this.scene, this.camera);
@@ -838,12 +872,8 @@ export class GameRenderer {
 
     this.handleEvents(snapshot.events);
 
-    if (this.oceanMesh) {
-      this.oceanMesh.position.y = snapshot.waterLevel;
-    }
-    if (this.periscopeGroup) {
-      this.periscopeGroup.rotation.y = Math.sin(this.animTime * 0.9) * 1.4;
-    }
+    if (this.oceanMesh) this.oceanMesh.position.y = snapshot.waterLevel;
+    if (this.periscopeGroup) this.periscopeGroup.rotation.y = Math.sin(this.animTime * 0.9) * 1.4;
     if (this.steamVentMeshes.length > 0) {
       for (const vent of this.steamVentMeshes) {
         const m = vent.material as THREE.MeshPhongMaterial;
@@ -866,7 +896,7 @@ export class GameRenderer {
         let mesh = this.iceTileMeshes.get(tile.id);
         if (!mesh) {
           mesh = new THREE.Mesh(
-            new THREE.CylinderGeometry(2.14, 1.98, 0.85, 6),
+            new THREE.CylinderGeometry(3.08, 2.9, 0.9, 6),
             new THREE.MeshPhongMaterial({
               map: iceTex,
               color: '#ffffff',
@@ -881,7 +911,7 @@ export class GameRenderer {
         }
         const jitterX = tile.state === 'shaking' ? (Math.random() - 0.5) * 0.16 : 0;
         const jitterZ = tile.state === 'shaking' ? (Math.random() - 0.5) * 0.16 : 0;
-        mesh.position.set(tile.x + jitterX, -0.425 + tile.fallY, tile.z + jitterZ);
+        mesh.position.set(tile.x + jitterX, -0.45 + tile.fallY, tile.z + jitterZ);
         const m = mesh.material as THREE.MeshPhongMaterial;
         if (tile.state === 'shaking') {
           m.color.set('#fecaca');
@@ -901,7 +931,8 @@ export class GameRenderer {
 
     const activePlayerIds = new Set<string>();
     let localPlayer: PlayerState | null = null;
-    const lerpAlpha = Math.min(1, dt * 24);
+    // ZERO double-smoothing lag on Host (instant crisp response!), smooth interpolation on online Guests!
+    const posAlpha = isLocalHost ? 1.0 : Math.min(1, dt * 26);
 
     for (const p of snapshot.players) {
       activePlayerIds.add(p.id);
@@ -935,31 +966,56 @@ export class GameRenderer {
         this.playerLerpPos.set(p.id, lp);
       }
       this.scratchPos.set(p.x, p.y, p.z);
-      if (lp.distanceToSquared(this.scratchPos) > 36) {
+      if (posAlpha >= 1 || lp.distanceToSquared(this.scratchPos) > 36) {
         lp.copy(this.scratchPos);
       } else {
-        lp.lerp(this.scratchPos, lerpAlpha);
+        lp.lerp(this.scratchPos, posAlpha);
       }
 
-      // REAL 3D QUATERNION RAGDOLL SYNC!
       let lq = this.playerLerpQuat.get(p.id);
       if (!lq) {
         lq = new THREE.Quaternion(p.qx, p.qy, p.qz, p.qw);
         this.playerLerpQuat.set(p.id, lq);
       }
       this.scratchQuat.set(p.qx, p.qy, p.qz, p.qw);
-      lq.slerp(this.scratchQuat, lerpAlpha);
+      if (posAlpha >= 1) lq.copy(this.scratchQuat);
+      else lq.slerp(this.scratchQuat, posAlpha);
 
-      rig.root.position.copy(lp);
+      // STRIDE-MATCHED WALK CYCLE (ZERO FOOT SKATING!)
+      const horizSpeed = Math.hypot(p.vx, p.vz);
+      const isStanding = p.koTimer <= 0 && p.frozenTimer <= 0 && !p.grabbedById && p.dashTimer <= 0;
+      const onFloor = p.y <= 1.05 && overFloor;
+      let stride = this.playerStridePhase.get(p.id) ?? 0;
+
+      if (isStanding && onFloor && horizSpeed > 0.25) {
+        // Exact physical stride math: 1 step (PI rad) = 0.62m leg arc length -> ZERO foot skating!
+        stride += horizSpeed * dt * (Math.PI / 0.62);
+        this.playerStridePhase.set(p.id, stride);
+
+        // Emit subtle footstep dust puffs on brisk steps
+        let dustCd = (this.playerDustTimer.get(p.id) ?? 0) - dt;
+        if (dustCd <= 0 && horizSpeed > 2.8) {
+          dustCd = 0.24;
+          this.spawnBurst(lp.x, 0.08, lp.z, '#f1f5f9', 2, 1.5, 0.48);
+        }
+        this.playerDustTimer.set(p.id, dustCd);
+      } else {
+        stride = 0;
+        this.playerStridePhase.set(p.id, 0);
+      }
+
+      const stepHop = isStanding && onFloor && horizSpeed > 0.25 ? Math.abs(Math.sin(stride)) * 0.11 : 0;
+      rig.root.position.set(lp.x, lp.y + stepHop, lp.z);
       rig.physicsGroup.quaternion.copy(lq);
+      if (isStanding && onFloor && horizSpeed > 0.25) {
+        rig.physicsGroup.rotateZ(Math.sin(stride) * 0.1);
+      }
 
-      // Keep ground shadow & team ring projected cleanly onto the floor surface
       rig.teamRing.position.set(lp.x, 0.032, lp.z);
       rig.blobShadow.position.set(lp.x, 0.024, lp.z);
       const shadowScale = Math.max(0.45, 1.0 - Math.max(0, lp.y - 0.8) * 0.14);
       rig.blobShadow.scale.setScalar(shadowScale);
 
-      // Upright Overhead Bars & KO Stars
       rig.barGroup.quaternion.copy(this.camera.quaternion);
       const stamRatio = Math.max(0.01, Math.min(1, p.stamina / 100));
       rig.staminaFill.scale.x = stamRatio;
@@ -974,10 +1030,8 @@ export class GameRenderer {
         rig.koFill.scale.x = p.koTimer > 0 ? 1 : Math.max(0.01, Math.min(1, p.koDamage / 100));
       }
 
-      // Expressive Eyes & Secondary Physics Limb Flailing!
-      const horizSpeed = Math.hypot(p.vx, p.vz);
       const angSpeed = Math.hypot(p.avx, p.avy, p.avz);
-      const isPanicking = Boolean(p.grabbedById) || p.y > 1.75 || angSpeed > 4.2;
+      const isPanicking = Boolean(p.grabbedById) || p.y > 1.85 || angSpeed > 4.2;
 
       if (p.koTimer > 0) {
         rig.eyesNormal.visible = false;
@@ -997,30 +1051,27 @@ export class GameRenderer {
         rig.koStars.visible = false;
       }
 
-      // Secondary springy ear bounce & head inertia
-      const earBounce = Math.max(-0.45, Math.min(0.45, -p.vy * 0.06));
+      const earBounce = Math.max(-0.45, Math.min(0.45, -p.vy * 0.055));
       if (rig.leftEar) rig.leftEar.rotation.z = earBounce;
       if (rig.rightEar) rig.rightEar.rotation.z = -earBounce;
-      rig.headGroup.rotation.x = Math.max(-0.3, Math.min(0.3, p.vy * 0.03));
+      rig.headGroup.rotation.x = Math.max(-0.28, Math.min(0.28, p.vy * 0.025));
 
       if (p.frozenTimer > 0) {
-        // Frozen solid inside tumbling ice block!
         rig.leftLeg.rotation.x = 0;
         rig.rightLeg.rotation.x = 0;
         rig.tail.rotation.y = 0;
       } else if (p.koTimer > 0 || p.grabbedById) {
-        // Ragdoll limp/flailing arms & legs!
         const flail = Math.sin(this.animTime * 16 + p.x);
         rig.leftArm.rotation.x = -1.6 + flail * 0.8;
         rig.rightArm.rotation.x = -1.6 - flail * 0.8;
         rig.leftLeg.rotation.x = flail * 0.6;
         rig.rightLeg.rotation.x = -flail * 0.6;
       } else {
-        const walkCycle = this.animTime * (7.5 + horizSpeed * 1.15);
-        const moveAmt = Math.min(1, horizSpeed / 5);
-        rig.leftLeg.rotation.x = Math.sin(walkCycle) * 0.72 * moveAmt;
-        rig.rightLeg.rotation.x = -Math.sin(walkCycle) * 0.72 * moveAmt;
-        rig.tail.rotation.y = Math.sin(this.animTime * 10) * 0.42;
+        const moveAmt = horizSpeed > 0.25 ? Math.min(1, horizSpeed / 4.2) : 0;
+        const legSwing = Math.sin(stride) * 0.92 * moveAmt;
+        rig.leftLeg.rotation.x = legSwing;
+        rig.rightLeg.rotation.x = -legSwing;
+        rig.tail.rotation.y = Math.sin(this.animTime * 8 + stride) * (0.25 + 0.25 * moveAmt);
 
         if (p.grabbedTargetId) {
           rig.leftArm.rotation.x = -2.5;
@@ -1030,15 +1081,15 @@ export class GameRenderer {
           rig.rightArm.rotation.x = -1.9 * swing;
           rig.leftArm.rotation.x = 0.55 * swing;
         } else {
-          rig.leftArm.rotation.x = -Math.sin(walkCycle) * 0.55 * moveAmt;
-          rig.rightArm.rotation.x = p.heldWeaponType ? -0.8 : Math.sin(walkCycle) * 0.55 * moveAmt;
+          rig.leftArm.rotation.x = -Math.sin(stride) * 0.68 * moveAmt;
+          rig.rightArm.rotation.x = p.heldWeaponType ? -0.82 : Math.sin(stride) * 0.68 * moveAmt;
         }
       }
 
       rig.iceBlock.visible = p.frozenTimer > 0;
       setRigWeapon(rig, p.heldWeaponType);
 
-      label.sprite.position.set(lp.x, lp.y + 1.98, lp.z);
+      label.sprite.position.set(lp.x, lp.y + stepHop + 1.98, lp.z);
     }
 
     for (const [id, rig] of this.playerRigs) {
@@ -1055,10 +1106,12 @@ export class GameRenderer {
         }
         this.playerLerpPos.delete(id);
         this.playerLerpQuat.delete(id);
+        this.playerStridePhase.delete(id);
+        this.playerDustTimer.delete(id);
       }
     }
 
-    // World items synced with real cannon-es Quaternions!
+    // World items
     const seenItems = new Set<string>();
     for (const it of snapshot.items) {
       if (it.holderId) continue;
@@ -1068,6 +1121,21 @@ export class GameRenderer {
         if (entry) this.scene.remove(entry.group);
         const group = new THREE.Group();
         group.add(createWeaponMesh(it.type));
+        // Clear golden auto-pickup ring around free weapons!
+        if (!it.activeTrap && it.armedTimer <= 0) {
+          const halo = new THREE.Mesh(
+            new THREE.RingGeometry(0.55, 0.72, 18),
+            new THREE.MeshBasicMaterial({
+              color: '#fde047',
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.75,
+            })
+          );
+          halo.rotation.x = -Math.PI / 2;
+          halo.position.y = -0.32;
+          group.add(halo);
+        }
         this.scene.add(group);
         entry = { group, type: it.type };
         this.itemMeshes.set(it.id, entry);
@@ -1080,7 +1148,7 @@ export class GameRenderer {
         const pulse = 1 + Math.sin(this.animTime * (24 - Math.min(18, it.armedTimer * 5))) * 0.24;
         entry.group.scale.setScalar(pulse);
       } else {
-        entry.group.scale.setScalar(1);
+        entry.group.scale.setScalar(1.1);
       }
     }
     for (const [id, entry] of this.itemMeshes) {
@@ -1090,7 +1158,7 @@ export class GameRenderer {
       }
     }
 
-    // Tumbling Gummies synced with real Quaternions!
+    // Gummies
     const seenGummies = new Set<string>();
     for (const gm of snapshot.gummies) {
       seenGummies.add(gm.id);
@@ -1110,7 +1178,7 @@ export class GameRenderer {
       }
     }
 
-    // Rolling Soccer Ball synced with real Quaternion!
+    // Ball
     if (snapshot.ball) {
       if (!this.ballMesh) {
         this.ballMesh = this.createBallMesh();
@@ -1152,7 +1220,6 @@ export class GameRenderer {
       }
     }
 
-    // Spectator Reticle
     if (
       snapshot.phase === 'playing' &&
       snapshot.mode === 'last_stand' &&
@@ -1166,7 +1233,6 @@ export class GameRenderer {
       this.specReticle.visible = false;
     }
 
-    // Step pooled particles
     for (let i = 0; i < this.particlePool.length; i++) {
       const pt = this.particlePool[i];
       if (!pt.active) continue;
@@ -1184,28 +1250,28 @@ export class GameRenderer {
       pt.mesh.scale.setScalar(pt.scale0 * frac);
     }
 
-    // Smooth Party Animals framing camera
+    // Spacious camera smoothly tracking the local player across enlarged maps!
     let focusX = 0;
     let focusZ = 0;
-    let camHeight = 15.5;
-    let camBack = 16.5;
+    let camHeight = 19.5;
+    let camBack = 20.5;
 
     if (snapshot.mapId === 'beast_ball' || snapshot.mapId === 'gummy_heist') {
-      camHeight = 18.8;
-      camBack = 19.5;
+      camHeight = 22.5;
+      camBack = 23.5;
     }
     if (localPlayer && localPlayer.alive) {
-      focusX = localPlayer.x * 0.35;
-      focusZ = localPlayer.z * 0.3;
+      focusX = localPlayer.x * 0.55;
+      focusZ = localPlayer.z * 0.45;
     } else if (snapshot.ball) {
-      focusX = snapshot.ball.x * 0.35;
-      focusZ = snapshot.ball.z * 0.25;
+      focusX = snapshot.ball.x * 0.45;
+      focusZ = snapshot.ball.z * 0.35;
     }
 
     this.scratchTarget.set(focusX, 0.5, focusZ);
-    this.camTarget.lerp(this.scratchTarget, Math.min(1, dt * 5));
-    this.scratchDesired.set(focusX * 0.8, camHeight, focusZ * 0.5 + camBack);
-    this.camPos.lerp(this.scratchDesired, Math.min(1, dt * 4));
+    this.camTarget.lerp(this.scratchTarget, Math.min(1, dt * 6));
+    this.scratchDesired.set(focusX * 0.85, camHeight, focusZ * 0.65 + camBack);
+    this.camPos.lerp(this.scratchDesired, Math.min(1, dt * 5));
 
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.8);
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
@@ -1218,22 +1284,21 @@ export class GameRenderer {
 
   private isOverSolidFloor(x: number, z: number, snapshot: MatchSnapshot): boolean {
     if (snapshot.mapId === 'submarine') {
-      return Math.abs(x) <= 8.8 && Math.abs(z) <= 4.1;
+      return Math.abs(x) <= 13.0 && Math.abs(z) <= 6.5;
     }
     if (snapshot.mapId === 'iceberg') {
       return snapshot.iceTiles.some(
-        (t) => t.state !== 'fallen' && Math.hypot(x - t.x, z - t.z) <= 2.1
+        (t) => t.state !== 'fallen' && Math.hypot(x - t.x, z - t.z) <= 3.08
       );
     }
     if (snapshot.mapId === 'gummy_heist') {
-      return Math.abs(x) <= 12.0 && Math.abs(z) <= 7.0;
+      return Math.abs(x) <= 17.0 && Math.abs(z) <= 10.0;
     }
     return true;
   }
 
   public dispose() {
     window.removeEventListener('resize', this.handleResize);
-    this.clearDynamicEntities();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

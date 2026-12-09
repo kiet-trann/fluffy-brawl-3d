@@ -14,11 +14,11 @@ import { ANIMALS, MatchSnapshot, WeaponType } from '../game/types';
 import { QualityLevel } from '../game/renderer';
 
 const WEAPON_INFO: Record<WeaponType, { label: string; emoji: string; hint: string }> = {
-  pan: { label: 'Chảo Rán', emoji: '🍳', hint: 'J: Đập choáng tức thì!' },
-  freeze_gun: { label: 'Súng Băng', emoji: '❄️', hint: 'J: Bắn đóng băng đối thủ!' },
-  bomb: { label: 'Bom Hẹn Giờ', emoji: '💣', hint: 'J: Ném bom! (K để chụp ném lại)' },
-  bat: { label: 'Gậy Bóng Chày', emoji: '🏏', hint: 'J: Đập bay cực xa!' },
-  banana: { label: 'Vỏ Chuối', emoji: '🍌', hint: 'J: Đặt bẫy trượt chân!' },
+  pan: { label: 'Chảo Rán', emoji: '🍳', hint: 'Chuột trái / J: Đập choáng ngay!' },
+  freeze_gun: { label: 'Súng Băng', emoji: '❄️', hint: 'Chuột trái / J: Bắn đóng băng!' },
+  bomb: { label: 'Bom Hẹn Giờ', emoji: '💣', hint: 'Chuột trái / J: Ném bom!' },
+  bat: { label: 'Gậy Bóng Chày', emoji: '🏏', hint: 'Chuột trái / J: Đập bay!' },
+  banana: { label: 'Vỏ Chuối', emoji: '🍌', hint: 'Chuột trái / J: Thả bẫy trượt!' },
 };
 
 interface GameHUDProps {
@@ -82,7 +82,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             title="Chuyển chế độ đồ họa"
           >
             <Gauge className="w-3.5 h-3.5 text-emerald-600" />
-            {quality === 'fast' ? 'Siêu mượt' : 'Đồ họa Cao'} • {fps} FPS
+            {quality === 'fast' ? 'Mượt' : 'Cao'} • {fps} FPS
           </button>
         </div>
 
@@ -287,10 +287,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       </div>
                       <div className="text-[11px] font-bold text-slate-500">
                         {me.grabbedTargetId
-                          ? '💪 Đang khiêng! Bấm J hoặc K để NÉM!'
+                          ? '💪 Đang ôm! Bấm Chuột trái / J để NÉM (vào kho tự thả)'
                           : me.heldWeaponType
                             ? `${WEAPON_INFO[me.heldWeaponType].emoji} ${WEAPON_INFO[me.heldWeaponType].label} (${me.heldWeaponAmmo}) — ${WEAPON_INFO[me.heldWeaponType].hint}`
-                            : 'Tay không — Nhặt đồ bằng K / Chuột phải'}
+                            : 'Chạy chạm vào vũ khí hoặc kẹo để TỰ NHẶT!'}
                       </div>
                     </div>
                   </div>
@@ -355,17 +355,17 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         )}
 
-        {/* Bottom Right: Compact Keycap Legend */}
+        {/* Bottom Right: LoL Mouse + WASD legend */}
         <div className="hidden md:flex items-center gap-2 toy-card-dark rounded-2xl px-3.5 py-2 text-xs font-extrabold">
-          <span><kbd className="px-1.5 py-0.5 rounded bg-white/15">WASD</kbd> Chạy</span>
+          <span><kbd className="px-1.5 py-0.5 rounded bg-white/15">RMB / WASD</kbd> Chạy</span>
           <span className="text-white/30">|</span>
-          <span><kbd className="px-1.5 py-0.5 rounded bg-white/15">J / LMB</kbd> Đấm</span>
+          <span><kbd className="px-1.5 py-0.5 rounded bg-white/15">LMB / Q</kbd> Đấm & Ném</span>
           <span className="text-white/30">|</span>
-          <span><kbd className="px-1.5 py-0.5 rounded bg-white/15">K / RMB</kbd> Khiêng/Nhặt</span>
-          <span className="text-white/30">|</span>
-          <span><kbd className="px-1.5 py-0.5 rounded bg-white/15">Shift</kbd> Húc bay</span>
+          <span><kbd className="px-1.5 py-0.5 rounded bg-white/15">Shift / F</kbd> Húc / Ôm</span>
           <span className="text-white/30">|</span>
           <span><kbd className="px-1.5 py-0.5 rounded bg-white/15">Space</kbd> Nhảy</span>
+          <span className="text-white/30">|</span>
+          <span className="text-amber-300">✨ Chạm đồ tự nhặt</span>
         </div>
       </div>
     </div>

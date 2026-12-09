@@ -32,7 +32,7 @@ const EMPTY_INPUT: PlayerInput = {
 };
 
 const WEAPON_POOL: WeaponType[] = ['pan', 'freeze_gun', 'bomb', 'bat', 'banana'];
-const ANIMAL_FOOT_OFFSET = 0.76; // Bottom of lower sphere relative to body COM
+const ANIMAL_FOOT_OFFSET = 0.76;
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
@@ -67,7 +67,6 @@ export class GameEngine {
   public iceTiles: IceTileState[] = [];
   public events: GameEvent[] = [];
 
-  // Real 3D Cannon-es Physics World & Bodies!
   private world!: CANNON.World;
   private groundMat!: CANNON.Material;
   private iceMat!: CANNON.Material;
@@ -80,7 +79,9 @@ export class GameEngine {
   private playerRagdollTimer = new Map<string, number>();
   private groundedBodyIds = new Set<number>();
   private itemBodies = new Map<string, CANNON.Body>();
+  private itemPickupCooldown = new Map<string, number>();
   private gummyBodies = new Map<string, CANNON.Body>();
+  private gummyPickupCooldown = new Map<string, number>();
   private iceTileBodies = new Map<number, CANNON.Body>();
   private ballBody: CANNON.Body | null = null;
 
@@ -97,15 +98,14 @@ export class GameEngine {
   private elapsed = 0;
   private lastCountdownInt = 4;
 
-  // Scratch vectors for active-ragdoll torque math
-  private tmpUp = new CANNON.Vec3();
-  private tmpFwd = new CANNON.Vec3();
-  private tmpDesiredUp = new CANNON.Vec3();
-  private tmpAxis = new CANNON.Vec3();
+  constructor() {
+    this.initPhysicsWorld();
+    this.buildMapColliders();
+  }
 
   private initPhysicsWorld() {
     this.world = new CANNON.World({
-      gravity: new CANNON.Vec3(0, -24, 0),
+      gravity: new CANNON.Vec3(0, -25, 0),
     });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     (this.world.solver as CANNON.GSSolver).iterations = 8;
@@ -120,93 +120,96 @@ export class GameEngine {
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.animalMat, this.groundMat, {
         friction: 0.0,
-        restitution: 0.12,
+        restitution: 0.08,
       })
     );
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.animalMat, this.iceMat, {
         friction: 0.0,
-        restitution: 0.18,
+        restitution: 0.14,
       })
     );
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.animalMat, this.animalMat, {
-        friction: 0.25,
-        restitution: 0.14,
+        friction: 0.2,
+        restitution: 0.12,
       })
     );
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.animalMat, this.bumperMat, {
         friction: 0.05,
-        restitution: 1.15,
+        restitution: 1.05,
       })
     );
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.propMat, this.groundMat, {
-        friction: 0.42,
-        restitution: 0.35,
+        friction: 0.5,
+        restitution: 0.3,
       })
     );
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.propMat, this.iceMat, {
-        friction: 0.04,
-        restitution: 0.35,
+        friction: 0.06,
+        restitution: 0.3,
       })
     );
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.propMat, this.animalMat, {
         friction: 0.25,
-        restitution: 0.3,
+        restitution: 0.25,
       })
     );
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.ballMat, this.groundMat, {
-        friction: 0.18,
+        friction: 0.2,
         restitution: 0.76,
       })
     );
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(this.ballMat, this.animalMat, {
         friction: 0.15,
-        restitution: 0.85,
+        restitution: 0.84,
       })
     );
 
     this.playerBodies.clear();
     this.playerRagdollTimer.clear();
+    this.groundedBodyIds.clear();
     this.itemBodies.clear();
+    this.itemPickupCooldown.clear();
     this.gummyBodies.clear();
+    this.gummyPickupCooldown.clear();
     this.iceTileBodies.clear();
     this.ballBody = null;
   }
 
+  // Enlarged, roomy 3D Arenas (~1.5x bigger in every direction!)
   private buildMapColliders() {
     if (this.mapId === 'submarine') {
-      // Main walkable deck (17.6 x 1.0 x 8.2, top surface at y = 0)
+      // Spacious Submarine Deck: 26 x 13 (top surface at y = 0)
       const deck = new CANNON.Body({
         mass: 0,
         material: this.groundMat,
-        shape: new CANNON.Box(new CANNON.Vec3(8.8, 0.5, 4.1)),
+        shape: new CANNON.Box(new CANNON.Vec3(13.0, 0.5, 6.5)),
         position: new CANNON.Vec3(0, -0.5, 0),
       });
       this.world.addBody(deck);
 
-      // Conning tower cylinder at (0, 1.3, -2.5)
+      // Conning tower at back-center (0, 1.5, -4.2)
       const tower = new CANNON.Body({
         mass: 0,
         material: this.groundMat,
-        shape: new CANNON.Cylinder(1.65, 1.9, 2.8, 12),
-        position: new CANNON.Vec3(0, 1.4, -2.5),
+        shape: new CANNON.Cylinder(1.85, 2.15, 3.0, 14),
+        position: new CANNON.Vec3(0, 1.5, -4.2),
       });
       this.world.addBody(tower);
 
-      // Physical low deck railings with wide broken gaps so you bounce off them OR heave enemies OVER them!
+      // Deck railings along corners with wide open middle gap (x in [-5.8, +5.8])
       const railSegments: [number, number, number, number][] = [
-        // [x, z, halfW, halfD]
-        [-6.2, -3.98, 2.2, 0.12],
-        [6.2, -3.98, 2.2, 0.12],
-        [-6.2, 3.98, 2.2, 0.12],
-        [6.2, 3.98, 2.2, 0.12],
+        [-9.2, -6.36, 3.2, 0.14],
+        [9.2, -6.36, 3.2, 0.14],
+        [-9.2, 6.36, 3.2, 0.14],
+        [9.2, 6.36, 3.2, 0.14],
       ];
       for (const [rx, rz, hw, hd] of railSegments) {
         const rail = new CANNON.Body({
@@ -218,7 +221,8 @@ export class GameEngine {
         this.world.addBody(rail);
       }
     } else if (this.mapId === 'iceberg') {
-      const hexR = 2.15;
+      // Big Hex Tiles (R = 3.1 -> ~25m across!)
+      const hexR = 3.1;
       const dx = Math.sqrt(3) * hexR;
       const dz = 1.5 * hexR;
       let tid = 1;
@@ -235,10 +239,9 @@ export class GameEngine {
               mass: 0,
               type: CANNON.Body.KINEMATIC,
               material: this.iceMat,
-              shape: new CANNON.Cylinder(2.14, 2.0, 0.85, 6),
-              position: new CANNON.Vec3(x, -0.425, z),
+              shape: new CANNON.Cylinder(3.08, 2.9, 0.9, 6),
+              position: new CANNON.Vec3(x, -0.45, z),
             });
-            // Align 6-sided CANNON.Cylinder vertices exactly with THREE.CylinderGeometry (+30 deg)
             tileBody.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), Math.PI / 6);
             this.world.addBody(tileBody);
             this.iceTileBodies.set(id, tileBody);
@@ -246,90 +249,90 @@ export class GameEngine {
         }
       }
     } else if (this.mapId === 'gummy_heist') {
+      // Spacious Candy Arena: 34 x 20
       const floor = new CANNON.Body({
         mass: 0,
         material: this.groundMat,
-        shape: new CANNON.Box(new CANNON.Vec3(12.0, 0.6, 7.0)),
+        shape: new CANNON.Box(new CANNON.Vec3(17.0, 0.6, 10.0)),
         position: new CANNON.Vec3(0, -0.6, 0),
       });
       this.world.addBody(floor);
 
-      // Physical bouncy jelly bumpers!
-      for (const bz of [-4.6, 4.6]) {
+      // Jelly bumpers
+      for (const bz of [-6.4, 6.4]) {
         const bumper = new CANNON.Body({
           mass: 0,
           material: this.bumperMat,
-          shape: new CANNON.Cylinder(1.05, 1.15, 1.3, 12),
-          position: new CANNON.Vec3(0, 0.65, bz),
+          shape: new CANNON.Cylinder(1.25, 1.35, 1.4, 14),
+          position: new CANNON.Vec3(0, 0.7, bz),
         });
         this.world.addBody(bumper);
       }
 
-      // Vault pillars & backstop walls (so tossed gummies bank neatly into the vault!)
-      for (const vx of [-9.5, 9.5]) {
-        for (const pz of [-2.9, 2.9]) {
+      // Vault pillars & backstop walls at x = +-13.5
+      for (const vx of [-13.5, 13.5]) {
+        for (const pz of [-4.0, 4.0]) {
           const pillar = new CANNON.Body({
             mass: 0,
             material: this.groundMat,
-            shape: new CANNON.Cylinder(0.46, 0.46, 2.4, 8),
-            position: new CANNON.Vec3(vx, 1.2, pz),
+            shape: new CANNON.Cylinder(0.55, 0.55, 2.6, 10),
+            position: new CANNON.Vec3(vx, 1.3, pz),
           });
           this.world.addBody(pillar);
         }
-        const backX = vx < 0 ? -11.8 : 11.8;
+        const backX = vx < 0 ? -16.7 : 16.7;
         const backWall = new CANNON.Body({
           mass: 0,
           material: this.groundMat,
-          shape: new CANNON.Box(new CANNON.Vec3(0.25, 1.4, 3.2)),
-          position: new CANNON.Vec3(backX, 1.4, 0),
+          shape: new CANNON.Box(new CANNON.Vec3(0.3, 1.5, 4.3)),
+          position: new CANNON.Vec3(backX, 1.5, 0),
         });
         this.world.addBody(backWall);
       }
     } else if (this.mapId === 'beast_ball') {
+      // Big Stadium Pitch: 36 x 22
       const floor = new CANNON.Body({
         mass: 0,
         material: this.groundMat,
-        shape: new CANNON.Box(new CANNON.Vec3(15.5, 0.5, 9.0)),
+        shape: new CANNON.Box(new CANNON.Vec3(21.0, 0.5, 12.0)),
         position: new CANNON.Vec3(0, -0.5, 0),
       });
       this.world.addBody(floor);
 
-      // Side stadium walls
-      for (const wz of [-8.2, 8.2]) {
+      for (const wz of [-11.2, 11.2]) {
         const wall = new CANNON.Body({
           mass: 0,
           material: this.groundMat,
-          shape: new CANNON.Box(new CANNON.Vec3(13.4, 2.2, 0.3)),
-          position: new CANNON.Vec3(0, 2.2, wz),
+          shape: new CANNON.Box(new CANNON.Vec3(18.4, 2.4, 0.35)),
+          position: new CANNON.Vec3(0, 2.4, wz),
         });
         this.world.addBody(wall);
       }
-      // End walls outside goals
-      for (const wx of [-13.2, 13.2]) {
-        for (const wz of [-5.8, 5.8]) {
+      // Goal opening z in [-4.4, +4.4]
+      for (const wx of [-18.2, 18.2]) {
+        for (const wz of [-7.8, 7.8]) {
           const ew = new CANNON.Body({
             mass: 0,
             material: this.groundMat,
-            shape: new CANNON.Box(new CANNON.Vec3(0.3, 2.2, 2.4)),
-            position: new CANNON.Vec3(wx, 2.2, wz),
+            shape: new CANNON.Box(new CANNON.Vec3(0.35, 2.4, 3.4)),
+            position: new CANNON.Vec3(wx, 2.4, wz),
           });
           this.world.addBody(ew);
         }
-        // Goalposts & crossbar!
-        for (const pz of [-3.4, 3.4]) {
+        for (const pz of [-4.4, 4.4]) {
           const post = new CANNON.Body({
             mass: 0,
             material: this.groundMat,
-            shape: new CANNON.Cylinder(0.22, 0.22, 3.4, 8),
-            position: new CANNON.Vec3(wx, 1.7, pz),
+            shape: new CANNON.Cylinder(0.25, 0.25, 3.8, 8),
+            position: new CANNON.Vec3(wx, 1.9, pz),
           });
           this.world.addBody(post);
         }
         const crossbar = new CANNON.Body({
           mass: 0,
           material: this.groundMat,
-          shape: new CANNON.Box(new CANNON.Vec3(0.24, 0.24, 3.5)),
-          position: new CANNON.Vec3(wx, 3.4, 0),
+          shape: new CANNON.Box(new CANNON.Vec3(0.26, 0.26, 4.5)),
+          position: new CANNON.Vec3(wx, 3.8, 0),
         });
         this.world.addBody(crossbar);
       }
@@ -340,12 +343,11 @@ export class GameEngine {
     const body = new CANNON.Body({
       mass: 18,
       material: this.animalMat,
-      linearDamping: 0.05,
-      angularDamping: 0.25,
+      linearDamping: 0.04,
+      angularDamping: 0.3,
       fixedRotation: true,
       position: new CANNON.Vec3(p.x, p.y, p.z),
     });
-    // Plush capsule compound (lower chubby body + upper plush head/chest)
     body.addShape(new CANNON.Sphere(0.5), new CANNON.Vec3(0, -0.26, 0));
     body.addShape(new CANNON.Sphere(0.46), new CANNON.Vec3(0, 0.34, 0));
     body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
@@ -367,12 +369,113 @@ export class GameEngine {
       body.angularVelocity.set(0, 0, 0);
       body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
       body.updateMassProperties();
-      // Cute recovery pop-up onto feet!
       if (body.position.y < 1.05) {
         body.position.y = Math.max(body.position.y, 0.82);
-        body.velocity.y = Math.max(body.velocity.y, 3.2);
+        body.velocity.y = Math.max(body.velocity.y, 3.0);
       }
     }
+  }
+
+  // Playable 3D Lobby Warmup! Syncs live lobby roster so players can walk/punch/test BEFORE starting!
+  public syncLobbyWarmup(lobbyPlayers: LobbyPlayer[], mapId: MapId) {
+    const mapChanged = this.mapId !== mapId || this.phase !== 'lobby';
+    this.phase = 'lobby';
+    const mapDef = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+    this.mapId = mapDef.id;
+    this.mode = mapDef.mode;
+    this.waterLevel = this.mapId === 'submarine' ? -2.0 : -2.2;
+    this.bannerText = '';
+    this.bannerSubtext = '';
+    this.steamVentWarning = false;
+    this.steamVentActive = false;
+
+    if (mapChanged) {
+      this.items = [];
+      this.gummies = [];
+      this.projectiles = [];
+      this.ball = null;
+      this.iceTiles = [];
+      this.events = [];
+      this.initPhysicsWorld();
+      this.buildMapColliders();
+      this.players = [];
+
+      if (this.mapId === 'beast_ball') this.resetBall();
+      if (this.mapId === 'gummy_heist') {
+        this.spawnGummy(0, -1.5, true);
+        this.spawnGummy(0, 1.5, false);
+      }
+      this.spawnRandomWeapon();
+      this.spawnRandomWeapon();
+    }
+
+    const activeIds = new Set(lobbyPlayers.map((lp) => lp.id));
+    // Remove disconnected players from warmup stage
+    for (let i = this.players.length - 1; i >= 0; i--) {
+      const p = this.players[i];
+      if (!activeIds.has(p.id)) {
+        const b = this.playerBodies.get(p.id);
+        if (b) this.world.removeBody(b);
+        this.playerBodies.delete(p.id);
+        this.players.splice(i, 1);
+      }
+    }
+
+    // Add or update lobby players on warmup stage
+    lobbyPlayers.forEach((lp, idx) => {
+      const existing = this.players.find((p) => p.id === lp.id);
+      const team: TeamId = this.mode === 'last_stand' ? 'none' : lp.team;
+      if (existing) {
+        existing.name = lp.name;
+        existing.species = lp.species;
+        existing.team = team;
+      } else {
+        const fresh: PlayerState = {
+          id: lp.id,
+          name: lp.name,
+          species: lp.species,
+          team,
+          isBot: false,
+          x: 0,
+          y: 1.2,
+          z: 0,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          rotY: 0,
+          qx: 0,
+          qy: 0,
+          qz: 0,
+          qw: 1,
+          avx: 0,
+          avy: 0,
+          avz: 0,
+          tiltX: 0,
+          tiltZ: 0,
+          stamina: 100,
+          exhaustedTimer: 0,
+          koDamage: 0,
+          koTimer: 0,
+          frozenTimer: 0,
+          alive: true,
+          respawnTimer: 0,
+          punchTimer: 0,
+          dashTimer: 0,
+          heldWeaponId: null,
+          heldWeaponType: null,
+          heldWeaponAmmo: 0,
+          grabbedTargetId: null,
+          grabbedById: null,
+          specCooldown: 0,
+          specX: 0,
+          specZ: 0,
+          wins: 0,
+          kos: 0,
+        };
+        this.players.push(fresh);
+        this.resetPlayerForSpawn(fresh, idx);
+      }
+    });
   }
 
   public startMatch(lobbyPlayers: LobbyPlayer[], mapId: MapId, targetWins: number) {
@@ -464,7 +567,7 @@ export class GameEngine {
     this.iceTiles = [];
     this.bananaGrace.clear();
     this.prevActionPressed.clear();
-    this.itemSpawnTimer = 4.0;
+    this.itemSpawnTimer = 3.5;
     this.iceCrackTimer = 7.0;
     this.events = [];
 
@@ -476,12 +579,12 @@ export class GameEngine {
     });
 
     if (this.mapId === 'gummy_heist') {
-      this.spawnGummy(0, -1.2, true);
-      this.spawnGummy(0, 1.2, true);
-      this.spawnGummy(0, -3.5, false);
-      this.spawnGummy(0, 3.5, false);
-      this.spawnGummy(-3.0, 0, false);
-      this.spawnGummy(3.0, 0, false);
+      this.spawnGummy(0, -1.8, true);
+      this.spawnGummy(0, 1.8, true);
+      this.spawnGummy(0, -5.0, false);
+      this.spawnGummy(0, 5.0, false);
+      this.spawnGummy(-4.2, 0, false);
+      this.spawnGummy(4.2, 0, false);
       this.spawnGummy(0, 0, false);
     }
 
@@ -489,6 +592,7 @@ export class GameEngine {
       this.resetBall();
     }
 
+    this.spawnRandomWeapon();
     this.spawnRandomWeapon();
     this.spawnRandomWeapon();
   }
@@ -501,6 +605,7 @@ export class GameEngine {
         const ib = this.itemBodies.get(item.id);
         if (ib) {
           ib.collisionResponse = true;
+          ib.type = CANNON.Body.DYNAMIC;
           ib.mass = 3.5;
           ib.updateMassProperties();
         }
@@ -524,22 +629,22 @@ export class GameEngine {
     let sz = 0;
     if (this.mode === 'last_stand') {
       const angle = (idx / Math.max(this.players.length, 1)) * Math.PI * 2;
-      const rad = this.mapId === 'submarine' ? 4.2 : 3.6;
+      const rad = this.mapId === 'submarine' ? 6.2 : 5.4;
       sx = Math.cos(angle) * rad;
-      sz = Math.sin(angle) * (this.mapId === 'submarine' ? 2.0 : rad);
-      if (this.mapId === 'submarine' && Math.hypot(sx, sz + 2.5) < 2.7) {
-        sz = 1.6;
+      sz = Math.sin(angle) * (this.mapId === 'submarine' ? 3.2 : rad);
+      if (this.mapId === 'submarine' && Math.hypot(sx, sz + 4.2) < 3.2) {
+        sz = 2.0;
       }
     } else {
       const teamPlayers = this.players.filter((o) => o.team === p.team);
       const tIdx = Math.max(0, teamPlayers.findIndex((o) => o.id === p.id));
-      const baseX = p.team === 'red' ? -6.8 : 6.8;
+      const baseX = p.team === 'red' ? -9.5 : 9.5;
       sx = baseX;
-      sz = (tIdx - (teamPlayers.length - 1) / 2) * 2.5;
+      sz = (tIdx - (teamPlayers.length - 1) / 2) * 3.2;
     }
 
     p.x = sx;
-    p.y = 1.35;
+    p.y = 1.25;
     p.z = sz;
     p.vx = 0;
     p.vy = 0;
@@ -596,10 +701,10 @@ export class GameEngine {
     const body = new CANNON.Body({
       mass: 4.5,
       material: this.ballMat,
-      shape: new CANNON.Sphere(1.15),
+      shape: new CANNON.Sphere(1.25),
       position: new CANNON.Vec3(0, 2.5, 0),
-      linearDamping: 0.12,
-      angularDamping: 0.14,
+      linearDamping: 0.14,
+      angularDamping: 0.15,
     });
     this.world.addBody(body);
     this.ballBody = body;
@@ -624,14 +729,14 @@ export class GameEngine {
 
   private spawnGummy(x: number, z: number, isGiant: boolean) {
     const id = `gummy_${this.nextId++}`;
-    const r = isGiant ? 0.68 : 0.42;
+    const r = isGiant ? 0.72 : 0.45;
     const body = new CANNON.Body({
       mass: isGiant ? 13 : 4.5,
       material: this.propMat,
       shape: new CANNON.Sphere(r),
       position: new CANNON.Vec3(x, 1.6, z),
-      linearDamping: 0.25,
-      angularDamping: 0.35,
+      linearDamping: 0.3,
+      angularDamping: 0.38,
     });
     this.world.addBody(body);
     this.gummyBodies.set(id, body);
@@ -656,23 +761,23 @@ export class GameEngine {
   }
 
   private spawnRandomWeapon() {
-    if (this.items.filter((i) => !i.activeTrap && i.armedTimer <= 0).length >= 5) return;
+    if (this.items.filter((i) => !i.activeTrap && i.armedTimer <= 0).length >= 6) return;
     const type = WEAPON_POOL[Math.floor(Math.random() * WEAPON_POOL.length)];
     let x = 0;
     let z = 0;
     if (this.mapId === 'submarine') {
-      x = (Math.random() - 0.5) * 12;
-      z = (Math.random() - 0.5) * 5.0;
-      if (Math.hypot(x, z + 2.5) < 2.8) z = 2.0;
+      x = (Math.random() - 0.5) * 18;
+      z = (Math.random() - 0.5) * 8.5;
+      if (Math.hypot(x, z + 4.2) < 3.4) z = 2.6;
     } else if (this.mapId === 'iceberg') {
       const solid = this.iceTiles.filter((t) => t.state === 'solid');
       if (solid.length === 0) return;
       const pick = solid[Math.floor(Math.random() * solid.length)];
-      x = pick.x + (Math.random() - 0.5) * 1.1;
-      z = pick.z + (Math.random() - 0.5) * 1.1;
+      x = pick.x + (Math.random() - 0.5) * 1.5;
+      z = pick.z + (Math.random() - 0.5) * 1.5;
     } else {
-      x = (Math.random() - 0.5) * 14;
-      z = (Math.random() - 0.5) * 8.5;
+      x = (Math.random() - 0.5) * 20;
+      z = (Math.random() - 0.5) * 12;
     }
 
     const id = `item_${this.nextId++}`;
@@ -680,10 +785,10 @@ export class GameEngine {
     const body = new CANNON.Body({
       mass: 3.5,
       material: this.propMat,
-      shape: new CANNON.Sphere(0.38),
+      shape: new CANNON.Sphere(0.42),
       position: new CANNON.Vec3(x, 3.2, z),
-      linearDamping: 0.2,
-      angularDamping: 0.3,
+      linearDamping: 0.25,
+      angularDamping: 0.35,
     });
     this.world.addBody(body);
     this.itemBodies.set(id, body);
@@ -717,6 +822,7 @@ export class GameEngine {
       this.itemBodies.delete(id);
     }
     this.bananaGrace.delete(id);
+    this.itemPickupCooldown.delete(id);
     this.items = this.items.filter((i) => i.id !== id);
   }
 
@@ -740,11 +846,26 @@ export class GameEngine {
     const fixedDt = Math.min(dt, 0.033);
     this.elapsed += fixedDt;
 
-    if (this.phase === 'lobby' || this.phase === 'match_over') return;
+    if (this.phase === 'match_over') return;
+
+    // LOBBY WARMUP: full playable 3D playground before the match starts!
+    if (this.phase === 'lobby') {
+      for (const p of this.players) {
+        this.updatePlayerForces(p, fixedDt);
+      }
+      this.world.step(fixedDt);
+      this.updateGroundedContacts();
+      this.syncBodiesToState();
+      this.postPhysicsPlayerChecks(fixedDt, true);
+      this.updateItems(fixedDt);
+      this.updateProjectiles(fixedDt);
+      if (this.mapId === 'gummy_heist') this.updateGummies();
+      return;
+    }
 
     if (this.phase === 'countdown') {
-      // Still gently step physics during countdown so plushies settle onto the floor!
       this.world.step(fixedDt);
+      this.updateGroundedContacts();
       this.syncBodiesToState();
 
       this.countdown -= fixedDt;
@@ -766,6 +887,7 @@ export class GameEngine {
 
     if (this.phase === 'round_over') {
       this.world.step(fixedDt);
+      this.updateGroundedContacts();
       this.syncBodiesToState();
       this.roundOverTimer -= fixedDt;
       if (this.roundOverTimer <= 0) {
@@ -795,7 +917,7 @@ export class GameEngine {
     this.itemSpawnTimer -= fixedDt;
     if (this.itemSpawnTimer <= 0) {
       this.spawnRandomWeapon();
-      this.itemSpawnTimer = 6.0;
+      this.itemSpawnTimer = 5.5;
     }
 
     this.updateMapHazards(fixedDt);
@@ -816,25 +938,14 @@ export class GameEngine {
       }
     }
 
-    // Apply active-ragdoll forces, movement, combat & tether physics BEFORE world.step!
     for (const p of this.players) {
       this.updatePlayerForces(p, fixedDt);
     }
 
-    // Step real 3D rigid-body physics!
     this.world.step(fixedDt);
-
-    // Record exact physical ground contacts from cannon-es solver!
-    this.groundedBodyIds.clear();
-    for (const c of this.world.contacts) {
-      // ni points from bi to bj; if |ni.y| > 0.45, the upper body is standing on the lower body!
-      if (c.ni.y > 0.45) this.groundedBodyIds.add(c.bj.id);
-      else if (c.ni.y < -0.45) this.groundedBodyIds.add(c.bi.id);
-    }
-
-    // Sync physics bodies back to state & check eliminations / items / scoring
+    this.updateGroundedContacts();
     this.syncBodiesToState();
-    this.postPhysicsPlayerChecks(fixedDt);
+    this.postPhysicsPlayerChecks(fixedDt, false);
     this.updateItems(fixedDt);
     this.updateProjectiles(fixedDt);
 
@@ -842,6 +953,14 @@ export class GameEngine {
     if (this.mapId === 'beast_ball') this.updateBall();
 
     this.checkWinCondition();
+  }
+
+  private updateGroundedContacts() {
+    this.groundedBodyIds.clear();
+    for (const c of this.world.contacts) {
+      if (c.ni.y > 0.45) this.groundedBodyIds.add(c.bj.id);
+      else if (c.ni.y < -0.45) this.groundedBodyIds.add(c.bi.id);
+    }
   }
 
   private syncBodiesToState() {
@@ -908,7 +1027,6 @@ export class GameEngine {
     if (this.mapId === 'submarine') {
       const elapsedRound = 75 - this.timeLeft;
       if (elapsedRound > 10) {
-        // Keep wave crests splashing right at the deck rim without clipping through dry deck!
         this.waterLevel = Math.min(-0.68, -2.0 + (elapsedRound - 10) * 0.026);
       }
 
@@ -921,17 +1039,17 @@ export class GameEngine {
           this.steamVentWarning = false;
           this.steamVentActive = true;
           this.steamTimer = 1.0;
-          this.emit('steam_burst', -4.8, 0.2, 0.5);
-          this.emit('steam_burst', 4.8, 0.2, 0.5);
+          this.emit('steam_burst', -6.8, 0.2, 1.0);
+          this.emit('steam_burst', 6.8, 0.2, 1.0);
           for (const p of this.players) {
             if (!p.alive) continue;
             const body = this.playerBodies.get(p.id);
             if (!body) continue;
-            for (const vx of [-4.8, 4.8]) {
-              const d = Math.hypot(body.position.x - vx, body.position.z - 0.5);
-              if (d < 2.4) {
+            for (const vx of [-6.8, 6.8]) {
+              const d = Math.hypot(body.position.x - vx, body.position.z - 1.0);
+              if (d < 2.6) {
                 const pushX = (body.position.x - vx) / (d || 1);
-                const pushZ = (body.position.z - 0.5) / (d || 1);
+                const pushZ = (body.position.z - 1.0) / (d || 1);
                 this.setBodyRagdoll(p, body, true, 0.7);
                 body.applyImpulse(
                   new CANNON.Vec3(pushX * 95, 145, pushZ * 95),
@@ -951,7 +1069,7 @@ export class GameEngine {
         const tb = this.iceTileBodies.get(tile.id);
         if (tile.state === 'fallen') {
           tile.fallY = Math.max(-9, tile.fallY - dt * 8.5);
-          if (tb) tb.position.y = -0.425 + tile.fallY;
+          if (tb) tb.position.y = -0.45 + tile.fallY;
         }
       }
       this.iceCrackTimer -= dt;
@@ -1004,7 +1122,7 @@ export class GameEngine {
     });
 
     if (!p.alive) {
-      if (this.mode !== 'last_stand') {
+      if (this.phase === 'lobby' || this.mode !== 'last_stand') {
         p.respawnTimer -= dt;
         if (p.respawnTimer <= 0) {
           const idx = this.players.findIndex((o) => o.id === p.id);
@@ -1012,8 +1130,8 @@ export class GameEngine {
         }
       } else {
         p.specCooldown = Math.max(0, p.specCooldown - dt);
-        p.specX = clamp(p.specX + inp.moveX * 12 * dt, -8.5, 8.5);
-        p.specZ = clamp(p.specZ + inp.moveZ * 12 * dt, -6, 6);
+        p.specX = clamp(p.specX + inp.moveX * 14 * dt, -12.5, 12.5);
+        p.specZ = clamp(p.specZ + inp.moveZ * 14 * dt, -8.5, 8.5);
         if (p.isBot && (inp.specX !== 0 || inp.specZ !== 0)) {
           p.specX = inp.specX;
           p.specZ = inp.specZ;
@@ -1058,7 +1176,6 @@ export class GameEngine {
       }
     }
 
-    // Grabbed by another player: real spring-tether pulls our ragdoll behind/above their paws!
     if (p.grabbedById) {
       const holder = this.players.find((o) => o.id === p.grabbedById);
       const holderBody = holder ? this.playerBodies.get(holder.id) : null;
@@ -1070,62 +1187,66 @@ export class GameEngine {
         const targetX = holderBody.position.x + fx * 0.65;
         const targetY = holderBody.position.y + 1.35;
         const targetZ = holderBody.position.z + fz * 0.65;
-        // Spring-damper tether force -> victim ragdoll swings & flops dynamically!
         const dx = targetX - body.position.x;
         const dy = targetY - body.position.y;
         const dz = targetZ - body.position.z;
-        const kSpring = 460;
-        const kDamp = 34;
         body.applyForce(
           new CANNON.Vec3(
-            dx * kSpring + (holderBody.velocity.x - body.velocity.x) * kDamp,
-            dy * kSpring + (holderBody.velocity.y - body.velocity.y) * kDamp + 432,
-            dz * kSpring + (holderBody.velocity.z - body.velocity.z) * kDamp
+            dx * 460 + (holderBody.velocity.x - body.velocity.x) * 34,
+            dy * 460 + (holderBody.velocity.y - body.velocity.y) * 34 + 450,
+            dz * 460 + (holderBody.velocity.z - body.velocity.z) * 34
           )
         );
         if (justJump) {
           holder.stamina = Math.max(0, holder.stamina - 15);
-          // Wiggle impulse!
           body.applyTorque(new CANNON.Vec3((Math.random() - 0.5) * 80, 0, (Math.random() - 0.5) * 80));
-          if (holder.stamina <= 0) {
-            this.releaseGrab(holder, false);
-          }
+          if (holder.stamina <= 0) this.releaseGrab(holder, false);
         }
         return;
       }
     }
 
-    // If holding a Gummy Bear, pull the Gummy's rigid body above our head with spring tether!
+    // Carrying Gummy Bear -> Auto-drop & score the moment we enter our own Team Vault!
     if (p.grabbedTargetId?.startsWith('gummy_')) {
+      const gm = this.gummies.find((g) => g.id === p.grabbedTargetId);
       const gBody = this.gummyBodies.get(p.grabbedTargetId);
-      if (gBody) {
-        const targetX = body.position.x + Math.sin(p.rotY) * 0.55;
-        const targetY = body.position.y + 1.32;
-        const targetZ = body.position.z + Math.cos(p.rotY) * 0.55;
-        const kS = 320;
-        const kD = 26;
-        gBody.applyForce(
-          new CANNON.Vec3(
-            (targetX - gBody.position.x) * kS + (body.velocity.x - gBody.velocity.x) * kD,
-            (targetY - gBody.position.y) * kS + (body.velocity.y - gBody.velocity.y) * kD + gBody.mass * 24,
-            (targetZ - gBody.position.z) * kS + (body.velocity.z - gBody.velocity.z) * kD
-          )
-        );
+      if (gm && gBody) {
+        const inOwnVault =
+          (p.team === 'red' && body.position.x <= -10.8 && Math.abs(body.position.z) <= 4.2) ||
+          (p.team === 'blue' && body.position.x >= 10.8 && Math.abs(body.position.z) <= 4.2);
+        if (inOwnVault) {
+          // Auto-deposit cleanly into vault!
+          p.grabbedTargetId = null;
+          gm.holderId = null;
+          gBody.position.set(p.team === 'red' ? -13.5 : 13.5, 1.0, clamp(body.position.z, -2.5, 2.5));
+          gBody.velocity.set(0, 0, 0);
+          this.gummyPickupCooldown.set(gm.id, 1.2);
+        } else {
+          const targetX = body.position.x + Math.sin(p.rotY) * 0.55;
+          const targetY = body.position.y + 1.35;
+          const targetZ = body.position.z + Math.cos(p.rotY) * 0.55;
+          gBody.applyForce(
+            new CANNON.Vec3(
+              (targetX - gBody.position.x) * 340 + (body.velocity.x - gBody.velocity.x) * 28,
+              (targetY - gBody.position.y) * 340 + (body.velocity.y - gBody.velocity.y) * 28 + gBody.mass * 25,
+              (targetZ - gBody.position.z) * 340 + (body.velocity.z - gBody.velocity.z) * 28
+            )
+          );
+        }
       }
     }
 
-    // Stamina management
     if (p.grabbedTargetId) {
-      const drain = p.grabbedTargetId.startsWith('gummy_') ? 5.5 : 15;
+      const drain = p.grabbedTargetId.startsWith('gummy_') ? 5.0 : 14;
       p.stamina = Math.max(0, p.stamina - drain * dt);
       if (p.stamina <= 0) {
-        p.exhaustedTimer = 1.25;
+        p.exhaustedTimer = 1.2;
         this.releaseGrab(p, false);
       }
     } else if (p.exhaustedTimer <= 0) {
-      p.stamina = Math.min(100, p.stamina + 26 * dt);
+      p.stamina = Math.min(100, p.stamina + 28 * dt);
     } else {
-      p.stamina = Math.min(100, p.stamina + 14 * dt);
+      p.stamina = Math.min(100, p.stamina + 15 * dt);
     }
 
     const isIce = this.mapId === 'iceberg';
@@ -1133,20 +1254,15 @@ export class GameEngine {
       this.groundedBodyIds.has(body.id) ||
       (body.position.y <= ANIMAL_FOOT_OFFSET + 0.35 && Math.abs(body.velocity.y) < 2.5);
 
-    // Tick temporary stumble/tumble ragdoll timer
     const ragTimer = Math.max(0, (this.playerRagdollTimer.get(p.id) ?? 0) - dt);
     this.playerRagdollTimer.set(p.id, ragTimer);
 
-    // =========================================================================
-    // HYBRID ACTIVE-RAGDOLL CONTROLLER (Grounded stop + Realistic Knockback!)
-    // =========================================================================
     if (p.koTimer > 0) {
       this.setBodyRagdoll(p, body, true);
       body.angularDamping = 0.48;
       body.linearDamping = 0.08;
-      // Realistic cloth-on-floor sliding friction when tumbling on ground!
       if (isGrounded) {
-        const slideDrag = Math.exp((isIce ? -1.4 : -6.2) * dt);
+        const slideDrag = Math.exp((isIce ? -1.4 : -6.5) * dt);
         body.velocity.x *= slideDrag;
         body.velocity.z *= slideDrag;
         if (!isIce && Math.hypot(body.velocity.x, body.velocity.z) < 0.25) {
@@ -1162,7 +1278,7 @@ export class GameEngine {
       body.angularDamping = 0.22;
       body.linearDamping = 0.02;
       if (isGrounded) {
-        const slideDrag = Math.exp((isIce ? -0.55 : -1.6) * dt);
+        const slideDrag = Math.exp((isIce ? -0.55 : -1.8) * dt);
         body.velocity.x *= slideDrag;
         body.velocity.z *= slideDrag;
       }
@@ -1170,21 +1286,23 @@ export class GameEngine {
     }
 
     if (ragTimer > 0) {
-      // Brief stumble/knockback tumble with realistic ground drag
       this.setBodyRagdoll(p, body, true);
       body.angularDamping = 0.42;
       body.linearDamping = 0.06;
       if (isGrounded) {
-        const slideDrag = Math.exp((isIce ? -1.5 : -6.8) * dt);
+        const slideDrag = Math.exp((isIce ? -1.5 : -7.2) * dt);
         body.velocity.x *= slideDrag;
         body.velocity.z *= slideDrag;
       }
       return;
     }
 
-    // Awake & standing on feet: crisp traction, ZERO unwanted sliding!
+    // Awake & standing: TIGHT, PLANTED, NON-SLIPPERY LOCOMOTION!
     this.setBodyRagdoll(p, body, false);
-    body.linearDamping = 0.02;
+    body.linearDamping = 0.01;
+
+    // AUTO-PICKUP WEAPONS & GUMMIES ON HITBOX TOUCH!
+    this.autoPickupOnContact(p, body);
 
     const mag = Math.hypot(inp.moveX, inp.moveZ);
     let nx = 0;
@@ -1196,7 +1314,7 @@ export class GameEngine {
       let diff = targetRot - p.rotY;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      p.rotY += diff * Math.min(1, dt * 15);
+      p.rotY += diff * Math.min(1, dt * 22);
     }
 
     if (p.dashTimer > 0) {
@@ -1208,90 +1326,101 @@ export class GameEngine {
     } else {
       const qYaw = new CANNON.Quaternion();
       qYaw.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
-      const leanAmt = Math.min(0.16, Math.hypot(body.velocity.x, body.velocity.z) * 0.018);
+      const leanAmt = Math.min(0.14, Math.hypot(body.velocity.x, body.velocity.z) * 0.015);
       const qLean = new CANNON.Quaternion();
       qLean.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), leanAmt);
       qYaw.mult(qLean, body.quaternion);
     }
 
     if (p.dashTimer <= 0) {
-      let maxSpeed = 8.0;
-      if (p.exhaustedTimer > 0) maxSpeed *= 0.58;
+      // Plush-proportioned speed: ~4.6 m/s matches ~0.62m physical stride length!
+      let maxSpeed = 4.6;
+      if (p.exhaustedTimer > 0) maxSpeed *= 0.62;
       if (p.grabbedTargetId) {
         const g = this.gummies.find((x) => x.id === p.grabbedTargetId);
-        maxSpeed *= g?.isGiant ? 0.65 : 0.8;
+        maxSpeed *= g?.isGiant ? 0.72 : 0.85;
       }
 
       const desiredVx = nx * maxSpeed;
       const desiredVz = nz * maxSpeed;
+      // Super snappy, planted foot grip on solid floors (zero buttery gliding!)
       const accelRate = isIce
         ? isGrounded
           ? mag > 0.08
-            ? 3.8
-            : 2.6
-          : 1.5
+            ? 5.2
+            : 3.6
+          : 2.0
         : isGrounded
           ? mag > 0.08
-            ? 16.0
-            : 24.0
-          : 4.5;
+            ? 34.0
+            : 44.0
+          : 7.5;
       const blend = 1 - Math.exp(-accelRate * dt);
       body.velocity.x += (desiredVx - body.velocity.x) * blend;
       body.velocity.z += (desiredVz - body.velocity.z) * blend;
 
-      // Dead-stop clamp when standing still on solid ground (ZERO micro-sliding!)
       if (!isIce && isGrounded && mag <= 0.08) {
-        if (Math.hypot(body.velocity.x, body.velocity.z) < 0.35) {
+        if (Math.hypot(body.velocity.x, body.velocity.z) < 0.5) {
           body.velocity.x = 0;
           body.velocity.z = 0;
         }
       }
 
       if (justJump && isGrounded) {
-        body.velocity.y = 9.0;
+        body.velocity.y = 9.2;
       }
 
-      if (justDash && p.stamina >= 22 && p.exhaustedTimer <= 0 && !p.grabbedTargetId) {
-        p.stamina = Math.max(0, p.stamina - 32);
-        if (p.stamina <= 0) p.exhaustedTimer = 1.3;
-        p.dashTimer = 0.3;
-        const fx = Math.sin(p.rotY);
-        const fz = Math.cos(p.rotY);
-        body.velocity.set(fx * 12.2, Math.max(body.velocity.y, 4.0), fz * 12.2);
-        this.emit('hit', body.position.x, body.position.y, body.position.z);
-      }
-
-      if (justGrab) {
-        if (p.grabbedTargetId) {
-          this.releaseGrab(p, true);
-        } else if (p.heldWeaponId) {
-          this.dropWeapon(p, true);
-        } else {
-          this.tryGrabOrPickup(p, body);
-        }
-      }
-
+      // Simplified Action 1: Punch / Use Weapon / Throw Carried Target (LMB aims toward cursor!)
       if (justPunch && p.punchTimer <= 0) {
+        if (inp.aimAngle !== undefined) {
+          p.rotY = inp.aimAngle;
+          body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
+        }
         if (p.grabbedTargetId) {
           this.releaseGrab(p, true);
         } else {
           this.performAttack(p, body);
         }
       }
+
+      // Simplified Action 2: Grab / Drop (E or K)
+      if (justGrab) {
+        if (p.grabbedTargetId) {
+          this.releaseGrab(p, true);
+        } else if (this.tryGrabOpponent(p, body)) {
+          // Hoisted a stunned/close enemy!
+        } else if (p.heldWeaponId) {
+          this.dropWeapon(p, true);
+        }
+      }
+
+      // Dropkick Dash (Shift — aims toward cursor if available, or auto-grabs stunned enemy nearby!)
+      if (justDash && p.stamina >= 22 && p.exhaustedTimer <= 0 && !p.grabbedTargetId) {
+        if (!this.tryGrabOpponent(p, body, true)) {
+          if (inp.aimAngle !== undefined) {
+            p.rotY = inp.aimAngle;
+          }
+          p.stamina = Math.max(0, p.stamina - 32);
+          if (p.stamina <= 0) p.exhaustedTimer = 1.3;
+          p.dashTimer = 0.28;
+          const fx = Math.sin(p.rotY);
+          const fz = Math.cos(p.rotY);
+          body.velocity.set(fx * 9.2, Math.max(body.velocity.y, 3.8), fz * 9.2);
+          this.emit('hit', body.position.x, body.position.y, body.position.z);
+        }
+      }
     }
 
-    // Active Dropkick physical impact!
+    // Active Dropkick physical impact
     if (p.dashTimer > 0.06) {
       const fx = Math.sin(p.rotY);
       const fz = Math.cos(p.rotY);
       for (const other of this.players) {
         if (other.id === p.id || !other.alive || other.grabbedById) continue;
-        if (this.mode !== 'last_stand' && other.team === p.team) continue;
+        if (this.phase !== 'lobby' && this.mode !== 'last_stand' && other.team === p.team) continue;
         const ob = this.playerBodies.get(other.id);
         if (!ob) continue;
-        const d = body.position.distanceTo(ob.position);
-        if (d < 1.48) {
-          // Realistic Dropkick knockback (~3.5m tumble, not launching across the map!)
+        if (body.position.distanceTo(ob.position) < 1.52) {
           this.setBodyRagdoll(other, ob, true, 0.55);
           ob.applyImpulse(
             new CANNON.Vec3(fx * 115, 58, fz * 115),
@@ -1305,8 +1434,8 @@ export class GameEngine {
         }
       }
       if (this.ballBody && this.ball) {
-        if (body.position.distanceTo(this.ballBody.position) < 2.2) {
-          this.ballBody.applyImpulse(new CANNON.Vec3(fx * 95, 25, fz * 95));
+        if (body.position.distanceTo(this.ballBody.position) < 2.3) {
+          this.ballBody.applyImpulse(new CANNON.Vec3(fx * 100, 26, fz * 100));
           this.ball.lastTouchTeam = p.team;
           this.ball.lastTouchPlayerId = p.id;
           this.emit('bat_homerun', this.ballBody.position.x, this.ballBody.position.y, this.ballBody.position.z);
@@ -1316,7 +1445,83 @@ export class GameEngine {
     }
   }
 
-  private postPhysicsPlayerChecks(_dt: number) {
+  // Run into Weapon or Gummy hitbox -> AUTOMATICALLY PICK UP!
+  private autoPickupOnContact(p: PlayerState, body: CANNON.Body) {
+    // 1. Auto-pickup Gummy Bear when walking into it (if not already holding a gummy/player)
+    if (this.mapId === 'gummy_heist' && !p.grabbedTargetId) {
+      for (const gm of this.gummies) {
+        if (gm.holderId) continue;
+        if (gm.scoredTeam === p.team) continue; // Don't accidentally pick up your own banked candy!
+        if ((this.gummyPickupCooldown.get(gm.id) ?? 0) > 0) continue;
+        const gb = this.gummyBodies.get(gm.id);
+        if (!gb) continue;
+        const d = Math.hypot(body.position.x - gb.position.x, body.position.z - gb.position.z);
+        if (d < (gm.isGiant ? 1.45 : 1.2) && Math.abs(body.position.y - gb.position.y) < 1.4) {
+          if (p.heldWeaponId) this.dropWeapon(p, false);
+          gm.holderId = p.id;
+          gm.scoredTeam = 'none';
+          p.grabbedTargetId = gm.id;
+          this.emit('grab', gm.x, gm.y, gm.z);
+          return;
+        }
+      }
+    }
+
+    // 2. Auto-pickup Weapon when walking into its hitbox (if hands are empty)
+    if (!p.heldWeaponId && !p.grabbedTargetId) {
+      for (const it of this.items) {
+        if (it.holderId || it.activeTrap) continue;
+        if ((this.itemPickupCooldown.get(it.id) ?? 0) > 0) continue;
+        const ib = this.itemBodies.get(it.id);
+        if (!ib) continue;
+        const d = Math.hypot(body.position.x - ib.position.x, body.position.z - ib.position.z);
+        if (d < 1.25 && Math.abs(body.position.y - ib.position.y) < 1.4) {
+          it.holderId = p.id;
+          ib.collisionResponse = false;
+          ib.type = CANNON.Body.KINEMATIC;
+          ib.velocity.set(0, 0, 0);
+          ib.angularVelocity.set(0, 0, 0);
+          p.heldWeaponId = it.id;
+          p.heldWeaponType = it.type;
+          p.heldWeaponAmmo = it.ammo;
+          this.emit('grab', it.x, it.y, it.z);
+          return;
+        }
+      }
+    }
+  }
+
+  private tryGrabOpponent(p: PlayerState, body: CANNON.Body, onlyStunned = false): boolean {
+    let bestVictim: PlayerState | null = null;
+    let bestVD = 2.25;
+    for (const other of this.players) {
+      if (other.id === p.id || !other.alive || other.grabbedById) continue;
+      if (this.phase !== 'lobby' && this.mode !== 'last_stand' && other.team === p.team) continue;
+      const ob = this.playerBodies.get(other.id);
+      if (!ob) continue;
+      const d = body.position.distanceTo(ob.position);
+      const isVulnerable = other.koTimer > 0 || other.frozenTimer > 0 || other.exhaustedTimer > 0;
+      if (onlyStunned && !isVulnerable) continue;
+      const canGrab = isVulnerable || d < 1.6;
+      if (d < bestVD && canGrab && p.stamina >= 16) {
+        bestVD = d;
+        bestVictim = other;
+      }
+    }
+    if (bestVictim) {
+      if (p.heldWeaponId) this.dropWeapon(p, false);
+      p.grabbedTargetId = bestVictim.id;
+      bestVictim.grabbedById = p.id;
+      const vb = this.playerBodies.get(bestVictim.id);
+      if (vb) this.setBodyRagdoll(bestVictim, vb, true, 0.6);
+      if (bestVictim.grabbedTargetId) this.releaseGrab(bestVictim, false);
+      this.emit('grab', bestVictim.x, bestVictim.y, bestVictim.z);
+      return true;
+    }
+    return false;
+  }
+
+  private postPhysicsPlayerChecks(_dt: number, isLobby: boolean) {
     const deathY = this.mapId === 'submarine' ? Math.max(-2.4, this.waterLevel - 0.5) : -3.0;
     for (const p of this.players) {
       if (!p.alive) continue;
@@ -1324,10 +1529,9 @@ export class GameEngine {
       if (!b) continue;
       if (b.position.y < deathY) {
         p.alive = false;
-        p.respawnTimer = 2.8;
+        p.respawnTimer = isLobby ? 1.2 : 2.8;
         if (p.grabbedTargetId) this.releaseGrab(p, false);
         if (p.heldWeaponId) this.dropWeapon(p, false);
-        // Park dead body safely out of world collisions
         b.collisionResponse = false;
         b.type = CANNON.Body.KINEMATIC;
         b.velocity.set(0, 0, 0);
@@ -1346,13 +1550,12 @@ export class GameEngine {
       target.koTimer = 3.1;
       if (target.grabbedTargetId) this.releaseGrab(target, false);
       if (target.heldWeaponId) this.dropWeapon(target, false);
-      if (attacker) attacker.kos += 1;
-      // Give a dramatic comical ragdoll spin on KO!
+      if (attacker && this.phase === 'playing') attacker.kos += 1;
       const tb = this.playerBodies.get(target.id);
       if (tb) {
         this.setBodyRagdoll(target, tb, true, 3.1);
-        tb.angularVelocity.x += (Math.random() - 0.5) * 8;
-        tb.angularVelocity.z += (Math.random() - 0.5) * 8;
+        tb.angularVelocity.x += (Math.random() - 0.5) * 7;
+        tb.angularVelocity.z += (Math.random() - 0.5) * 7;
       }
       this.emit('ko', target.x, target.y, target.z);
     }
@@ -1373,10 +1576,10 @@ export class GameEngine {
           x: body.position.x + fx * 1.0,
           y: body.position.y + 0.2,
           z: body.position.z + fz * 1.0,
-          vx: fx * 20,
+          vx: fx * 22,
           vy: 0,
-          vz: fz * 20,
-          life: 1.1,
+          vz: fz * 22,
+          life: 1.2,
         });
         this.emit('freeze', body.position.x + fx * 0.9, body.position.y, body.position.z + fz * 0.9);
         this.consumeWeaponAmmo(p, item);
@@ -1389,13 +1592,14 @@ export class GameEngine {
           item.holderId = null;
           item.ownerId = p.id;
           item.armedTimer = item.armedTimer > 0 ? item.armedTimer : 2.3;
+          this.itemPickupCooldown.set(item.id, 0.45);
           const ib = this.itemBodies.get(item.id);
           if (ib) {
             ib.type = CANNON.Body.DYNAMIC;
             ib.mass = 3.5;
             ib.updateMassProperties();
             ib.collisionResponse = true;
-            ib.position.set(body.position.x + fx * 1.0, body.position.y + 0.6, body.position.z + fz * 1.0);
+            ib.position.set(body.position.x + fx * 1.1, body.position.y + 0.6, body.position.z + fz * 1.1);
             ib.velocity.set(fx * 13 + body.velocity.x * 0.35, 6.8, fz * 13 + body.velocity.z * 0.35);
             ib.angularVelocity.set(6, 3, -5);
             ib.wakeUp();
@@ -1420,11 +1624,11 @@ export class GameEngine {
             ib.mass = 1.5;
             ib.updateMassProperties();
             ib.collisionResponse = true;
-            ib.position.set(body.position.x - fx * 1.3, body.position.y, body.position.z - fz * 1.3);
+            ib.position.set(body.position.x - fx * 1.35, body.position.y, body.position.z - fz * 1.35);
             ib.velocity.set(0, 1, 0);
             ib.wakeUp();
           }
-          this.bananaGrace.set(item.id, 0.9);
+          this.bananaGrace.set(item.id, 0.95);
         }
         p.heldWeaponId = null;
         p.heldWeaponType = null;
@@ -1433,18 +1637,14 @@ export class GameEngine {
         return;
       }
 
-      // Pan (instant KO clang!) or Baseball Bat (home-run launch!)
       p.punchTimer = 0.28;
       const isPan = p.heldWeaponType === 'pan';
-      const reach = isPan ? 2.3 : 2.55;
+      const reach = isPan ? 2.4 : 2.65;
       let hitSomething = false;
-
-      // Recoil torque on attacker for tactile feel!
-      body.applyTorque(new CANNON.Vec3(0, -140, 0));
 
       for (const other of this.players) {
         if (other.id === p.id || !other.alive || other.grabbedById) continue;
-        if (this.mode !== 'last_stand' && other.team === p.team) continue;
+        if (this.phase !== 'lobby' && this.mode !== 'last_stand' && other.team === p.team) continue;
         const ob = this.playerBodies.get(other.id);
         if (!ob) continue;
         const dx = ob.position.x - body.position.x;
@@ -1464,7 +1664,7 @@ export class GameEngine {
         }
       }
 
-      if (this.ballBody && this.ball && body.position.distanceTo(this.ballBody.position) < 2.8) {
+      if (this.ballBody && this.ball && body.position.distanceTo(this.ballBody.position) < 2.9) {
         const power = isPan ? 95 : 155;
         this.ballBody.applyImpulse(new CANNON.Vec3(fx * power, isPan ? 25 : 55, fz * power));
         this.ball.lastTouchTeam = p.team;
@@ -1481,7 +1681,6 @@ export class GameEngine {
       return;
     }
 
-    // Bare-paw plush Punch (meaty close-range brawler hit, ~1.5-2m push!)
     if (p.stamina < 10) {
       p.exhaustedTimer = 0.9;
       return;
@@ -1489,17 +1688,17 @@ export class GameEngine {
     p.stamina = Math.max(0, p.stamina - 12);
     if (p.stamina <= 0) p.exhaustedTimer = 1.1;
     p.punchTimer = 0.22;
-    body.applyImpulse(new CANNON.Vec3(fx * 32, 0, fz * 32));
+    body.applyImpulse(new CANNON.Vec3(fx * 28, 0, fz * 28));
 
     for (const other of this.players) {
       if (other.id === p.id || !other.alive || other.grabbedById) continue;
-      if (this.mode !== 'last_stand' && other.team === p.team) continue;
+      if (this.phase !== 'lobby' && this.mode !== 'last_stand' && other.team === p.team) continue;
       const ob = this.playerBodies.get(other.id);
       if (!ob) continue;
       const dx = ob.position.x - body.position.x;
       const dz = ob.position.z - body.position.z;
       const d = Math.hypot(dx, dz);
-      if (d < 2.1) {
+      if (d < 2.15) {
         const dot = (dx * fx + dz * fz) / (d || 1);
         if (dot > 0.1) {
           this.setBodyRagdoll(other, ob, true, 0.28);
@@ -1510,7 +1709,7 @@ export class GameEngine {
       }
     }
 
-    if (this.ballBody && this.ball && body.position.distanceTo(this.ballBody.position) < 2.45) {
+    if (this.ballBody && this.ball && body.position.distanceTo(this.ballBody.position) < 2.55) {
       this.ballBody.applyImpulse(new CANNON.Vec3(fx * 92, 24, fz * 92));
       this.ball.lastTouchTeam = p.team;
       this.ball.lastTouchPlayerId = p.id;
@@ -1530,84 +1729,6 @@ export class GameEngine {
     }
   }
 
-  private tryGrabOrPickup(p: PlayerState, body: CANNON.Body) {
-    // 1. Gummies
-    let bestGummy: GummyEntity | null = null;
-    let bestGD = 2.15;
-    for (const gm of this.gummies) {
-      if (gm.holderId) continue;
-      if (gm.scoredTeam === p.team && p.isBot) continue;
-      const gb = this.gummyBodies.get(gm.id);
-      if (!gb) continue;
-      const d = body.position.distanceTo(gb.position);
-      if (d < bestGD) {
-        bestGD = d;
-        bestGummy = gm;
-      }
-    }
-    if (bestGummy) {
-      bestGummy.holderId = p.id;
-      bestGummy.scoredTeam = 'none';
-      p.grabbedTargetId = bestGummy.id;
-      this.emit('grab', bestGummy.x, bestGummy.y, bestGummy.z);
-      return;
-    }
-
-    // 2. World items (including live bombs!)
-    let bestItem: ItemEntity | null = null;
-    let bestItemD = 2.1;
-    for (const it of this.items) {
-      if (it.holderId || it.activeTrap) continue;
-      const ib = this.itemBodies.get(it.id);
-      if (!ib) continue;
-      const d = body.position.distanceTo(ib.position);
-      if (d < bestItemD) {
-        bestItemD = d;
-        bestItem = it;
-      }
-    }
-    if (bestItem) {
-      bestItem.holderId = p.id;
-      const ib = this.itemBodies.get(bestItem.id);
-      if (ib) {
-        ib.collisionResponse = false;
-        ib.type = CANNON.Body.KINEMATIC;
-        ib.velocity.set(0, 0, 0);
-        ib.angularVelocity.set(0, 0, 0);
-      }
-      p.heldWeaponId = bestItem.id;
-      p.heldWeaponType = bestItem.type;
-      p.heldWeaponAmmo = bestItem.ammo;
-      this.emit('grab', bestItem.x, bestItem.y, bestItem.z);
-      return;
-    }
-
-    // 3. Grab & Drag/Hoist opponents!
-    let bestVictim: PlayerState | null = null;
-    let bestVD = 2.15;
-    for (const other of this.players) {
-      if (other.id === p.id || !other.alive || other.grabbedById) continue;
-      if (this.mode !== 'last_stand' && other.team === p.team) continue;
-      const ob = this.playerBodies.get(other.id);
-      if (!ob) continue;
-      const d = body.position.distanceTo(ob.position);
-      const canGrab =
-        other.koTimer > 0 || other.frozenTimer > 0 || other.exhaustedTimer > 0 || d < 1.55;
-      if (d < bestVD && canGrab && p.stamina >= 16) {
-        bestVD = d;
-        bestVictim = other;
-      }
-    }
-    if (bestVictim) {
-      p.grabbedTargetId = bestVictim.id;
-      bestVictim.grabbedById = p.id;
-      const vb = this.playerBodies.get(bestVictim.id);
-      if (vb) this.setBodyRagdoll(bestVictim, vb, true, 0.6);
-      if (bestVictim.grabbedTargetId) this.releaseGrab(bestVictim, false);
-      this.emit('grab', bestVictim.x, bestVictim.y, bestVictim.z);
-    }
-  }
-
   private releaseGrab(p: PlayerState, throwForward: boolean) {
     const tid = p.grabbedTargetId;
     if (!tid) return;
@@ -1621,11 +1742,12 @@ export class GameEngine {
       const gb = this.gummyBodies.get(tid);
       if (gm && gb) {
         gm.holderId = null;
+        this.gummyPickupCooldown.set(gm.id, 0.7);
         if (throwForward) {
           const throwSpd = gm.isGiant ? 9.5 : 13.5;
           gb.velocity.set(
             fx * throwSpd + (pBody?.velocity.x ?? 0) * 0.4,
-            5.8,
+            5.6,
             fz * throwSpd + (pBody?.velocity.z ?? 0) * 0.4
           );
           gb.angularVelocity.set(4, 2, -4);
@@ -1640,12 +1762,11 @@ export class GameEngine {
     if (victim && vb) {
       victim.grabbedById = null;
       if (throwForward) {
-        // Realistic heave throw (~4.5-5m — carry enemies to the edge to toss them overboard!)
         this.setBodyRagdoll(victim, vb, true, 0.95);
         vb.velocity.set(
-          fx * 9.5 + (pBody?.velocity.x ?? 0) * 0.4,
+          fx * 9.8 + (pBody?.velocity.x ?? 0) * 0.4,
           5.6,
-          fz * 9.5 + (pBody?.velocity.z ?? 0) * 0.4
+          fz * 9.8 + (pBody?.velocity.z ?? 0) * 0.4
         );
         vb.angularVelocity.set((Math.random() - 0.5) * 7, 3, (Math.random() - 0.5) * 7);
         this.emit('throw', victim.x, victim.y, victim.z);
@@ -1663,6 +1784,7 @@ export class GameEngine {
     p.heldWeaponAmmo = 0;
     if (!item || !pBody) return;
     item.holderId = null;
+    this.itemPickupCooldown.set(item.id, 0.85);
     const ib = this.itemBodies.get(item.id);
     if (!ib) return;
     const fx = Math.sin(p.rotY);
@@ -1671,7 +1793,7 @@ export class GameEngine {
     ib.mass = 3.5;
     ib.updateMassProperties();
     ib.collisionResponse = true;
-    ib.position.set(pBody.position.x + fx * 0.8, pBody.position.y + 0.5, pBody.position.z + fz * 0.8);
+    ib.position.set(pBody.position.x + fx * 1.1, pBody.position.y + 0.5, pBody.position.z + fz * 1.1);
     if (toss) {
       ib.velocity.set(fx * 9.5, 4.8, fz * 9.5);
       ib.angularVelocity.set(5, 3, -5);
@@ -1680,6 +1802,15 @@ export class GameEngine {
   }
 
   private updateItems(dt: number) {
+    for (const [id, cd] of this.itemPickupCooldown) {
+      if (cd - dt <= 0) this.itemPickupCooldown.delete(id);
+      else this.itemPickupCooldown.set(id, cd - dt);
+    }
+    for (const [id, cd] of this.gummyPickupCooldown) {
+      if (cd - dt <= 0) this.gummyPickupCooldown.delete(id);
+      else this.gummyPickupCooldown.set(id, cd - dt);
+    }
+
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       if (it.holderId) {
@@ -1727,21 +1858,17 @@ export class GameEngine {
 
       if (it.activeTrap) {
         const grace = (this.bananaGrace.get(it.id) ?? 0) - dt;
-        if (grace > 0) {
-          this.bananaGrace.set(it.id, grace);
-        } else {
-          this.bananaGrace.delete(it.id);
-        }
+        if (grace > 0) this.bananaGrace.set(it.id, grace);
+        else this.bananaGrace.delete(it.id);
 
         for (const p of this.players) {
           if (!p.alive || p.grabbedById || p.koTimer > 0) continue;
           if (grace > 0 && p.id === it.ownerId) continue;
           const pb = this.playerBodies.get(p.id);
           if (!pb) continue;
-          if (Math.hypot(pb.position.x - it.x, pb.position.z - it.z) < 1.0 && pb.position.y < 1.45) {
-            // Classic banana slip: feet fly UP, head tips back into full 3D ragdoll!
+          if (Math.hypot(pb.position.x - it.x, pb.position.z - it.z) < 1.05 && pb.position.y < 1.45) {
             this.setBodyRagdoll(p, pb, true, 1.9);
-            pb.applyImpulse(new CANNON.Vec3(pb.velocity.x * 8, 120, pb.velocity.z * 8), new CANNON.Vec3(0, -0.45, 0));
+            pb.applyImpulse(new CANNON.Vec3(pb.velocity.x * 7, 115, pb.velocity.z * 7), new CANNON.Vec3(0, -0.45, 0));
             p.koTimer = 1.9;
             p.koDamage = 100;
             if (p.grabbedTargetId) this.releaseGrab(p, false);
@@ -1757,7 +1884,7 @@ export class GameEngine {
   private explodeAt(x: number, y: number, z: number, ownerId: string | null) {
     const owner = this.players.find((p) => p.id === ownerId);
     this.emit('bomb_explode', x, y, z);
-    const radius = 5.0;
+    const radius = 5.4;
     for (const p of this.players) {
       if (!p.alive) continue;
       const pb = this.playerBodies.get(p.id);
@@ -1801,11 +1928,11 @@ export class GameEngine {
           if (p.id === pr.ownerId || !p.alive || p.grabbedById) continue;
           const pb = this.playerBodies.get(p.id);
           if (!pb) continue;
-          if (Math.hypot(pb.position.x - pr.x, pb.position.z - pr.z) < 1.1 && Math.abs(pb.position.y - pr.y) < 1.3) {
+          if (Math.hypot(pb.position.x - pr.x, pb.position.z - pr.z) < 1.15 && Math.abs(pb.position.y - pr.y) < 1.35) {
             p.frozenTimer = 3.5;
             if (p.grabbedTargetId) this.releaseGrab(p, false);
             this.setBodyRagdoll(p, pb, true, 3.5);
-            pb.applyImpulse(new CANNON.Vec3(pr.vx * 3.5, 20, pr.vz * 3.5));
+            pb.applyImpulse(new CANNON.Vec3(pr.vx * 3.0, 20, pr.vz * 3.0));
             this.emit('freeze', pb.position.x, pb.position.y, pb.position.z);
             hit = true;
             break;
@@ -1872,16 +1999,17 @@ export class GameEngine {
       }
 
       if (gb.position.y < -3.5) {
-        gb.position.set((Math.random() - 0.5) * 2, 3.2, (Math.random() - 0.5) * 2);
+        gb.position.set((Math.random() - 0.5) * 3, 3.2, (Math.random() - 0.5) * 3);
         gb.velocity.set(0, 0, 0);
         gb.angularVelocity.set(0, 0, 0);
       }
 
+      // Enlarged Vault zones: Red [-16.6, -10.5], Blue [10.5, 16.6], z in [-4.5, 4.5]
       const prevTeam = gm.scoredTeam;
-      if (gb.position.x <= -7.2 && gb.position.x >= -11.9 && Math.abs(gb.position.z) <= 3.3) {
+      if (gb.position.x <= -10.5 && gb.position.x >= -16.8 && Math.abs(gb.position.z) <= 4.5) {
         gm.scoredTeam = 'red';
         redTotal += gm.value;
-      } else if (gb.position.x >= 7.2 && gb.position.x <= 11.9 && Math.abs(gb.position.z) <= 3.3) {
+      } else if (gb.position.x >= 10.5 && gb.position.x <= 16.8 && Math.abs(gb.position.z) <= 4.5) {
         gm.scoredTeam = 'blue';
         blueTotal += gm.value;
       } else {
@@ -1908,18 +2036,18 @@ export class GameEngine {
     const b = this.ballBody;
     if (!b || !this.ball) return;
 
-    const inGoalZ = Math.abs(b.position.z) < 3.3;
-    if (b.position.x < -13.15 && inGoalZ) {
+    const inGoalZ = Math.abs(b.position.z) < 4.3;
+    if (b.position.x < -18.2 && inGoalZ) {
       this.blueScore += 1;
-      this.emit('goal', -13, 1.5, 0, 'VÀOOO! ĐỘI XANH', '#3b82f6');
+      this.emit('goal', -18, 1.5, 0, 'VÀOOO! ĐỘI XANH', '#3b82f6');
       this.bannerText = 'VÀOOO!! ĐỘI XANH +1';
       this.bannerSubtext = `${this.redScore} - ${this.blueScore}`;
       this.bannerTimer = 2.0;
       this.resetBall();
       this.players.forEach((p, idx) => this.resetPlayerForSpawn(p, idx));
-    } else if (b.position.x > 13.15 && inGoalZ) {
+    } else if (b.position.x > 18.2 && inGoalZ) {
       this.redScore += 1;
-      this.emit('goal', 13, 1.5, 0, 'VÀOOO! ĐỘI ĐỎ', '#ef4444');
+      this.emit('goal', 18, 1.5, 0, 'VÀOOO! ĐỘI ĐỎ', '#ef4444');
       this.bannerText = 'VÀOOO!! ĐỘI ĐỎ +1';
       this.bannerSubtext = `${this.redScore} - ${this.blueScore}`;
       this.bannerTimer = 2.0;

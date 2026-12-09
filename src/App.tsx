@@ -24,10 +24,15 @@ export default function App() {
   const engineRef = useRef<GameEngine>(new GameEngine());
   const netRef = useRef<NetworkManager | null>(null);
 
+  const [localName, setLocalName] = useState(
+    () => localStorage.getItem('fb3d_name') || `ThúBông${Math.floor(10 + Math.random() * 89)}`
+  );
+  const [localSpecies, setLocalSpecies] = useState<AnimalSpecies>('corgi');
+
   const [inRoom, setInRoom] = useState(false);
   const [isHost, setIsHost] = useState(false);
   const [roomCode, setRoomCode] = useState('');
-  const [localId, setLocalId] = useState('local-host');
+  const [localId, setLocalId] = useState('local-preview');
   const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayer[]>([]);
   const [settings, setSettings] = useState<RoomSettings>({
     mapId: 'submarine',
@@ -42,7 +47,6 @@ export default function App() {
 
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const snapshotRef = useRef<MatchSnapshot | null>(null);
-  const isPlayingRef = useRef(false);
   const lastGuestUiSyncRef = useRef(0);
 
   const [initialJoinCode] = useState(() => {
@@ -50,20 +54,69 @@ export default function App() {
     return (params.get('room') || '').toUpperCase().slice(0, 6);
   });
 
-  // Real-time PC keyboard + mouse + edge-triggered input latching (zero dropped taps!)
+  // League of Legends style mouse waypoint + WASD hybrid + input latching
   const keysRef = useRef<Set<string>>(new Set());
-  const mouseRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const mouseRef = useRef<{
+    left: boolean;
+    right: boolean;
+    clientX: number;
+    clientY: number;
+    hasMoved: boolean;
+  }>({ left: false, right: false, clientX: 0, clientY: 0, hasMoved: false });
+
+  // Active LoL Right-Click-to-Move destination on 3D floor!
+  const moveTargetRef = useRef<{ x: number; z: number } | null>(null);
+
   const latchRef = useRef({
     jump: false,
     punch: false,
     grab: false,
     dash: false,
     specThrow: false,
+    aimFromClick: false,
   });
+
+  // Keep Lobby 3D Warmup Arena synced
+  useEffect(() => {
+    const net = netRef.current;
+    if (net?.role === 'guest') return;
+    if (engineRef.current.phase !== 'lobby') return;
+
+    if (inRoom && lobbyPlayers.length > 0) {
+      engineRef.current.syncLobbyWarmup(lobbyPlayers, settings.mapId);
+    } else {
+      engineRef.current.syncLobbyWarmup(
+        [
+          {
+            id: 'local-preview',
+            name: localName || 'Bạn',
+            species: localSpecies,
+            team: 'none',
+            isBot: false,
+            isHost: true,
+            ready: true,
+            wins: 0,
+          },
+        ],
+        settings.mapId
+      );
+    }
+    const snap = engineRef.current.getSnapshot();
+    snapshotRef.current = snap;
+  }, [inRoom, lobbyPlayers, settings.mapId, localName, localSpecies]);
 
   const consumeLocalInput = useCallback((): PlayerInput => {
     const k = keysRef.current;
     const lat = latchRef.current;
+    const m = mouseRef.current;
+    const renderer = rendererRef.current;
+    const snap = snapshotRef.current;
+    const myId =
+      netRef.current?.role === 'none'
+        ? 'local-preview'
+        : (netRef.current?.localId ?? 'local-preview');
+    const me = snap?.players.find((p) => p.id === myId);
+
     let moveX = 0;
     let moveZ = 0;
     if (k.has('KeyA') || k.has('ArrowLeft')) moveX -= 1;
@@ -71,16 +124,66 @@ export default function App() {
     if (k.has('KeyW') || k.has('ArrowUp')) moveZ -= 1;
     if (k.has('KeyS') || k.has('ArrowDown')) moveZ += 1;
 
+    // Any WASD keypress cancels LoL click-to-move waypoint immediately!
+    if (moveX !== 0 || moveZ !== 0) {
+      moveTargetRef.current = null;
+      renderer?.setMouseMarker(0, 0, false);
+    } else if (me && me.alive && renderer) {
+      // Holding Right Mouse Button continuously updates LoL waypoint (just like dragging RMB in LoL!)
+      if (m.right && m.hasMoved) {
+        const pt = renderer.screenToWorldFloor(m.clientX, m.clientY);
+        if (pt) {
+          moveTargetRef.current = { x: pt.x, z: pt.z };
+          renderer.setMouseMarker(pt.x, pt.z, true, false);
+        }
+      }
+
+      // Walk smoothly toward LoL click-to-move waypoint until arrived!
+      const tgt = moveTargetRef.current;
+      if (tgt) {
+        const dx = tgt.x - me.x;
+        const dz = tgt.z - me.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 0.48) {
+          moveTargetRef.current = null;
+          renderer.setMouseMarker(0, 0, false);
+        } else {
+          moveX = dx / dist;
+          moveZ = dz / dist;
+          renderer.setMouseMarker(tgt.x, tgt.z, true, false);
+        }
+      } else {
+        renderer.setMouseMarker(0, 0, false);
+      }
+    } else {
+      moveTargetRef.current = null;
+      renderer?.setMouseMarker(0, 0, false);
+    }
+
+    // Skillshot cursor aim on Left Click or Dash (LoL style!)
+    let aimAngle: number | undefined;
+    if ((lat.aimFromClick || lat.dash) && m.hasMoved && renderer && me && me.alive) {
+      const pt = renderer.screenToWorldFloor(m.clientX, m.clientY);
+      if (pt) {
+        const dx = pt.x - me.x;
+        const dz = pt.z - me.z;
+        if (Math.hypot(dx, dz) > 0.2) {
+          aimAngle = Math.atan2(dx, dz);
+        }
+      }
+    }
+
     const input: PlayerInput = {
       moveX,
       moveZ,
       jump: lat.jump || k.has('Space'),
-      punch: lat.punch || k.has('KeyJ') || k.has('KeyF') || mouseRef.current.left,
-      grab: lat.grab || k.has('KeyK') || k.has('KeyE') || k.has('KeyG') || mouseRef.current.right,
-      dash: lat.dash || k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyL'),
+      punch: lat.punch || k.has('KeyJ') || k.has('KeyQ') || m.left,
+      grab: lat.grab || k.has('KeyK') || k.has('KeyE'),
+      dash: lat.dash || k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyF'),
+      aimAngle,
       specX: 0,
       specZ: 0,
-      specThrow: lat.specThrow || k.has('Space') || k.has('KeyJ') || mouseRef.current.left,
+      specThrow: lat.specThrow || k.has('Space') || k.has('KeyJ') || m.left,
     };
 
     lat.jump = false;
@@ -88,6 +191,7 @@ export default function App() {
     lat.grab = false;
     lat.dash = false;
     lat.specThrow = false;
+    lat.aimFromClick = false;
     return input;
   }, []);
 
@@ -104,14 +208,13 @@ export default function App() {
       },
       onSnapshot: (snap) => {
         const phaseChanged = snapshotRef.current?.phase !== snap.phase;
-        snapshotRef.current = snap.phase === 'lobby' ? null : snap;
-        isPlayingRef.current = snap.phase !== 'lobby';
+        snapshotRef.current = snap;
+        if (phaseChanged) moveTargetRef.current = null;
 
-        // Throttle React HUD re-renders on Guest to 10Hz (always immediate on phase change!)
         const now = performance.now();
         if (phaseChanged || now - lastGuestUiSyncRef.current >= 100) {
           lastGuestUiSyncRef.current = now;
-          setSnapshot(snap.phase === 'lobby' ? null : snap);
+          setSnapshot(snap);
         }
       },
       onPeerInput: (peerId, input) => {
@@ -122,9 +225,8 @@ export default function App() {
         setStatusMsg(msg || '');
         if (st === 'error' && net.role === 'none') {
           setInRoom(false);
-          snapshotRef.current = null;
-          setSnapshot(null);
-          isPlayingRef.current = false;
+          setLocalId('local-preview');
+          engineRef.current.phase = 'lobby';
         }
       },
     });
@@ -134,7 +236,7 @@ export default function App() {
     };
   }, []);
 
-  // Keyboard & Mouse listeners with input latching
+  // Keyboard & LoL Mouse listeners
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.activeElement?.tagName === 'INPUT') return;
@@ -146,14 +248,14 @@ export default function App() {
           latchRef.current.jump = true;
           latchRef.current.specThrow = true;
         }
-        if (e.code === 'KeyJ' || e.code === 'KeyF') {
+        if (e.code === 'KeyJ' || e.code === 'KeyQ') {
           latchRef.current.punch = true;
           latchRef.current.specThrow = true;
         }
-        if (e.code === 'KeyK' || e.code === 'KeyE' || e.code === 'KeyG') {
+        if (e.code === 'KeyK' || e.code === 'KeyE') {
           latchRef.current.grab = true;
         }
-        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyL') {
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyF') {
           latchRef.current.dash = true;
         }
       }
@@ -163,18 +265,37 @@ export default function App() {
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.code);
     };
+    const onMouseMove = (e: MouseEvent) => {
+      mouseRef.current.clientX = e.clientX;
+      mouseRef.current.clientY = e.clientY;
+      mouseRef.current.hasMoved = true;
+    };
     const onMouseDown = (e: MouseEvent) => {
-      if (!isPlayingRef.current) return;
-      if ((e.target as HTMLElement)?.closest('button')) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, input, .toy-card')) return;
       sound.unlock();
+      mouseRef.current.clientX = e.clientX;
+      mouseRef.current.clientY = e.clientY;
+      mouseRef.current.hasMoved = true;
+
       if (e.button === 0) {
+        // Left Click: LoL skillshot punch/use weapon/throw toward cursor!
         mouseRef.current.left = true;
         latchRef.current.punch = true;
         latchRef.current.specThrow = true;
-      }
-      if (e.button === 2) {
+        latchRef.current.aimFromClick = true;
+      } else if (e.button === 2) {
+        // Right Click: LoL Click-to-Move (tap or hold!) with pulsing green target ring!
         mouseRef.current.right = true;
-        latchRef.current.grab = true;
+        const pt = rendererRef.current?.screenToWorldFloor(e.clientX, e.clientY);
+        if (pt) {
+          moveTargetRef.current = { x: pt.x, z: pt.z };
+          rendererRef.current?.setMouseMarker(pt.x, pt.z, true, true);
+        }
+      } else if (e.button === 1) {
+        // Middle Click: Dropkick / Grab toward cursor
+        e.preventDefault();
+        latchRef.current.dash = true;
       }
     };
     const onMouseUp = (e: MouseEvent) => {
@@ -182,7 +303,8 @@ export default function App() {
       if (e.button === 2) mouseRef.current.right = false;
     };
     const onContextMenu = (e: MouseEvent) => {
-      if (isPlayingRef.current) e.preventDefault();
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('input')) e.preventDefault();
     };
     const onBlur = () => {
       keysRef.current.clear();
@@ -192,6 +314,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('contextmenu', onContextMenu);
@@ -199,6 +322,7 @@ export default function App() {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('contextmenu', onContextMenu);
@@ -206,7 +330,7 @@ export default function App() {
     };
   }, []);
 
-  // Main Fixed-Timestep 60Hz Physics + Render Loop
+  // Main Fixed-Timestep 60Hz Loop
   useEffect(() => {
     if (!mountRef.current) return;
     const renderer = new GameRenderer(mountRef.current);
@@ -226,44 +350,47 @@ export default function App() {
 
       const net = netRef.current;
       const engine = engineRef.current;
+      const role = net?.role ?? 'none';
+      const myPlayerId = role === 'none' ? 'local-preview' : net!.localId;
 
-      if (net && isPlayingRef.current) {
-        if (net.role === 'host') {
-          physAccum += dt;
-          let steps = 0;
-          while (physAccum >= FIXED_DT && steps < 3) {
-            engine.setInput(net.localId, consumeLocalInput());
-            engine.step(FIXED_DT);
-            physAccum -= FIXED_DT;
-            steps++;
-          }
-          if (physAccum > FIXED_DT * 2) physAccum = 0;
+      if (role === 'host' || role === 'none') {
+        physAccum += dt;
+        let steps = 0;
+        while (physAccum >= FIXED_DT && steps < 3) {
+          engine.setInput(myPlayerId, consumeLocalInput());
+          engine.step(FIXED_DT);
+          physAccum -= FIXED_DT;
+          steps++;
+        }
+        if (physAccum > FIXED_DT * 2) physAccum = 0;
 
-          const snap = engine.getSnapshot();
-          const prevPhase = snapshotRef.current?.phase;
-          snapshotRef.current = snap;
+        const snap = engine.getSnapshot();
+        const prevPhase = snapshotRef.current?.phase;
+        if (prevPhase !== snap.phase) moveTargetRef.current = null;
+        snapshotRef.current = snap;
 
+        if (role === 'host') {
           netAccum += dt;
           if (netAccum >= 1 / 22 || prevPhase !== snap.phase) {
             netAccum = 0;
-            net.broadcastSnapshot(snap);
+            net!.broadcastSnapshot(snap);
           }
+        }
 
-          uiAccum += dt;
-          if (uiAccum >= 0.1 || prevPhase !== snap.phase) {
-            uiAccum = 0;
-            setSnapshot(snap);
-          }
-        } else if (net.role === 'guest') {
-          netAccum += dt;
-          if (netAccum >= 1 / 25) {
-            netAccum = 0;
-            net.sendInput(consumeLocalInput());
-          }
+        uiAccum += dt;
+        if (uiAccum >= 0.1 || prevPhase !== snap.phase) {
+          uiAccum = 0;
+          setSnapshot(snap);
+        }
+      } else if (role === 'guest') {
+        netAccum += dt;
+        if (netAccum >= 1 / 25) {
+          netAccum = 0;
+          net!.sendInput(consumeLocalInput());
         }
       }
 
-      renderer.render(snapshotRef.current, net?.localId ?? 'local-host', dt);
+      renderer.render(snapshotRef.current, myPlayerId, dt, role !== 'guest');
 
       fpsUiAccum += dt;
       if (fpsUiAccum >= 0.6) {
@@ -292,6 +419,7 @@ export default function App() {
 
   const handleStartMatch = () => {
     sound.unlock();
+    moveTargetRef.current = null;
     const net = netRef.current;
     if (!net || net.role !== 'host') return;
 
@@ -325,30 +453,47 @@ export default function App() {
     const snap = engineRef.current.getSnapshot();
     snapshotRef.current = snap;
     setSnapshot(snap);
-    isPlayingRef.current = true;
     net.broadcastSnapshot(snap);
   };
 
   const handleReturnLobby = () => {
+    moveTargetRef.current = null;
     const net = netRef.current;
     if (net?.role === 'host') {
-      engineRef.current.phase = 'lobby';
+      engineRef.current.syncLobbyWarmup(net.getLobbyPlayers(), net.getSettings().mapId);
       const lobbySnap = engineRef.current.getSnapshot();
+      snapshotRef.current = lobbySnap;
+      setSnapshot(lobbySnap);
       net.broadcastSnapshot(lobbySnap);
     }
-    isPlayingRef.current = false;
-    snapshotRef.current = null;
-    setSnapshot(null);
   };
 
   const handleLeaveRoom = () => {
+    moveTargetRef.current = null;
     netRef.current?.disconnect();
-    isPlayingRef.current = false;
-    snapshotRef.current = null;
-    setSnapshot(null);
     setInRoom(false);
+    setLocalId('local-preview');
     setStatus('idle');
     setStatusMsg('');
+    engineRef.current.phase = 'lobby';
+    engineRef.current.syncLobbyWarmup(
+      [
+        {
+          id: 'local-preview',
+          name: localName || 'Bạn',
+          species: localSpecies,
+          team: 'none',
+          isBot: false,
+          isHost: true,
+          ready: true,
+          wins: 0,
+        },
+      ],
+      settings.mapId
+    );
+    const snap = engineRef.current.getSnapshot();
+    snapshotRef.current = snap;
+    setSnapshot(snap);
   };
 
   const inMatch = snapshot !== null && snapshot.phase !== 'lobby';
@@ -370,6 +515,12 @@ export default function App() {
           muted={muted}
           quality={quality}
           initialJoinCode={initialJoinCode}
+          localName={localName}
+          localSpecies={localSpecies}
+          onChangeLocalPreview={(n, sp) => {
+            setLocalName(n);
+            setLocalSpecies(sp);
+          }}
           onToggleMute={handleToggleMute}
           onToggleQuality={handleToggleQuality}
           onCreateOnline={(n, sp) => {
