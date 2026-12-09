@@ -67,7 +67,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             className="toy-btn bg-white/95 text-[#1f2430] px-3 py-1.5 rounded-xl font-extrabold text-xs flex items-center gap-1 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Phòng chờ
+            {isHost ? 'Phòng chờ' : 'Rời phòng'}
           </button>
           <button
             onClick={onToggleMute}
@@ -254,7 +254,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 onClick={onReturnLobby}
                 className="toy-btn px-6 py-3 rounded-2xl bg-white text-[#1f2430] font-display text-lg font-extrabold cursor-pointer"
               >
-                Đổi Map / Về Phòng
+                {isHost ? 'Đổi Map / Về Phòng' : 'Rời Phòng'}
               </button>
             </div>
           </div>

@@ -1007,7 +1007,11 @@ export class GameRenderer {
       const stepHop = isStanding && onFloor && horizSpeed > 0.25 ? Math.abs(Math.sin(stride)) * 0.11 : 0;
       rig.root.position.set(lp.x, lp.y + stepHop, lp.z);
       rig.physicsGroup.quaternion.copy(lq);
-      if (isStanding && onFloor && horizSpeed > 0.25) {
+      if (p.dashTimer > 0) {
+        // Pure visual flying Dropkick tilt (physics collider stays cleanly upright -> zero end-of-dash floor pop!)
+        rig.physicsGroup.rotateX(0.92);
+      } else if (isStanding && onFloor && horizSpeed > 0.25) {
+        rig.physicsGroup.rotateX(Math.min(0.14, horizSpeed * 0.025));
         rig.physicsGroup.rotateZ(Math.sin(stride) * 0.1);
       }
 

@@ -32,7 +32,10 @@ const EMPTY_INPUT: PlayerInput = {
 };
 
 const WEAPON_POOL: WeaponType[] = ['pan', 'freeze_gun', 'bomb', 'bat', 'banana'];
-const ANIMAL_FOOT_OFFSET = 0.76;
+const GROUP_WORLD = 1;
+const GROUP_PLAYER = 2;
+const GROUP_PROP = 4;
+const GROUP_CARRIED = 8;
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
@@ -78,6 +81,7 @@ export class GameEngine {
   private playerBodies = new Map<string, CANNON.Body>();
   private playerRagdollTimer = new Map<string, number>();
   private groundedBodyIds = new Set<number>();
+  private playerCoyoteTimer = new Map<string, number>();
   private itemBodies = new Map<string, CANNON.Body>();
   private itemPickupCooldown = new Map<string, number>();
   private gummyBodies = new Map<string, CANNON.Body>();
@@ -175,6 +179,7 @@ export class GameEngine {
     this.playerBodies.clear();
     this.playerRagdollTimer.clear();
     this.groundedBodyIds.clear();
+    this.playerCoyoteTimer.clear();
     this.itemBodies.clear();
     this.itemPickupCooldown.clear();
     this.gummyBodies.clear();
@@ -239,8 +244,11 @@ export class GameEngine {
               mass: 0,
               type: CANNON.Body.KINEMATIC,
               material: this.iceMat,
-              shape: new CANNON.Cylinder(3.08, 2.9, 0.9, 6),
+              // Slight overlap (R = 3.11) eliminates 3.4cm internal hex seam bumps!
+              shape: new CANNON.Cylinder(3.11, 2.94, 0.9, 6),
               position: new CANNON.Vec3(x, -0.45, z),
+              collisionFilterGroup: GROUP_WORLD,
+              collisionFilterMask: GROUP_PLAYER | GROUP_PROP | GROUP_CARRIED,
             });
             tileBody.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), Math.PI / 6);
             this.world.addBody(tileBody);
@@ -335,6 +343,32 @@ export class GameEngine {
           position: new CANNON.Vec3(wx, 3.8, 0),
         });
         this.world.addBody(crossbar);
+
+        // Full Goal Net Enclosure (back net, side nets, top net) so players & balls never escape!
+        const dir = wx < 0 ? -1 : 1;
+        const backNet = new CANNON.Body({
+          mass: 0,
+          material: this.groundMat,
+          shape: new CANNON.Box(new CANNON.Vec3(0.2, 2.0, 4.6)),
+          position: new CANNON.Vec3(wx + dir * 2.3, 2.0, 0),
+        });
+        const topNet = new CANNON.Body({
+          mass: 0,
+          material: this.groundMat,
+          shape: new CANNON.Box(new CANNON.Vec3(1.25, 0.2, 4.6)),
+          position: new CANNON.Vec3(wx + dir * 1.15, 3.9, 0),
+        });
+        this.world.addBody(backNet);
+        this.world.addBody(topNet);
+        for (const sz of [-4.5, 4.5]) {
+          const sideNet = new CANNON.Body({
+            mass: 0,
+            material: this.groundMat,
+            shape: new CANNON.Box(new CANNON.Vec3(1.25, 2.0, 0.2)),
+            position: new CANNON.Vec3(wx + dir * 1.15, 2.0, sz),
+          });
+          this.world.addBody(sideNet);
+        }
       }
     }
   }
@@ -347,12 +381,25 @@ export class GameEngine {
       angularDamping: 0.3,
       fixedRotation: true,
       position: new CANNON.Vec3(p.x, p.y, p.z),
+      collisionFilterGroup: GROUP_PLAYER,
+      collisionFilterMask: GROUP_WORLD | GROUP_PLAYER | GROUP_PROP,
     });
     body.addShape(new CANNON.Sphere(0.5), new CANNON.Vec3(0, -0.26, 0));
     body.addShape(new CANNON.Sphere(0.46), new CANNON.Vec3(0, 0.34, 0));
     body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
     this.world.addBody(body);
     return body;
+  }
+
+  private setCarriedCollision(body: CANNON.Body, isCarried: boolean, normalGroup: number) {
+    if (isCarried) {
+      // Collide only with world obstacles/walls while carried -> ZERO self-collision jitter with holder's head!
+      body.collisionFilterGroup = GROUP_CARRIED;
+      body.collisionFilterMask = GROUP_WORLD;
+    } else {
+      body.collisionFilterGroup = normalGroup;
+      body.collisionFilterMask = GROUP_WORLD | GROUP_PLAYER | GROUP_PROP;
+    }
   }
 
   private setBodyRagdoll(p: PlayerState, body: CANNON.Body, ragdoll: boolean, duration = 0) {
@@ -369,9 +416,10 @@ export class GameEngine {
       body.angularVelocity.set(0, 0, 0);
       body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
       body.updateMassProperties();
-      if (body.position.y < 1.05) {
-        body.position.y = Math.max(body.position.y, 0.82);
-        body.velocity.y = Math.max(body.velocity.y, 3.0);
+      // ONLY pop up onto feet if actually touching a solid floor (NEVER teleport up out of ocean/void!)
+      if (this.groundedBodyIds.has(body.id) && body.position.y >= -0.05 && body.position.y < 1.05) {
+        body.position.y = Math.max(body.position.y, 0.8);
+        body.velocity.y = Math.max(body.velocity.y, 2.6);
       }
     }
   }
@@ -675,6 +723,7 @@ export class GameEngine {
     p.specX = 0;
     p.specZ = 0;
     this.playerRagdollTimer.set(p.id, 0);
+    this.playerCoyoteTimer.set(p.id, 0);
 
     let body = this.playerBodies.get(p.id);
     if (!body) {
@@ -687,6 +736,7 @@ export class GameEngine {
       body.fixedRotation = true;
       body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
       body.collisionResponse = true;
+      this.setCarriedCollision(body, false, GROUP_PLAYER);
       body.type = CANNON.Body.DYNAMIC;
       body.mass = 18;
       body.updateMassProperties();
@@ -705,6 +755,8 @@ export class GameEngine {
       position: new CANNON.Vec3(0, 2.5, 0),
       linearDamping: 0.14,
       angularDamping: 0.15,
+      collisionFilterGroup: GROUP_PROP,
+      collisionFilterMask: GROUP_WORLD | GROUP_PLAYER | GROUP_PROP,
     });
     this.world.addBody(body);
     this.ballBody = body;
@@ -737,6 +789,8 @@ export class GameEngine {
       position: new CANNON.Vec3(x, 1.6, z),
       linearDamping: 0.3,
       angularDamping: 0.38,
+      collisionFilterGroup: GROUP_PROP,
+      collisionFilterMask: GROUP_WORLD | GROUP_PLAYER | GROUP_PROP,
     });
     this.world.addBody(body);
     this.gummyBodies.set(id, body);
@@ -789,6 +843,8 @@ export class GameEngine {
       position: new CANNON.Vec3(x, 3.2, z),
       linearDamping: 0.25,
       angularDamping: 0.35,
+      collisionFilterGroup: GROUP_PROP,
+      collisionFilterMask: GROUP_WORLD | GROUP_PLAYER | GROUP_PROP,
     });
     this.world.addBody(body);
     this.itemBodies.set(id, body);
@@ -840,6 +896,21 @@ export class GameEngine {
 
   public setInput(playerId: string, input: PlayerInput) {
     this.inputs.set(playerId, input);
+  }
+
+  public removeDisconnectedPlayer(playerId: string) {
+    const p = this.players.find((o) => o.id === playerId);
+    if (!p) return;
+    if (p.grabbedTargetId) this.releaseGrab(p, false);
+    if (p.heldWeaponId) this.dropWeapon(p, false);
+    const b = this.playerBodies.get(playerId);
+    if (b) {
+      this.world.removeBody(b);
+      this.playerBodies.delete(playerId);
+    }
+    this.inputs.delete(playerId);
+    this.prevActionPressed.delete(playerId);
+    this.players = this.players.filter((o) => o.id !== playerId);
   }
 
   public step(dt: number) {
@@ -943,6 +1014,7 @@ export class GameEngine {
     }
 
     this.world.step(fixedDt);
+    this.clampPhysicsVelocities();
     this.updateGroundedContacts();
     this.syncBodiesToState();
     this.postPhysicsPlayerChecks(fixedDt, false);
@@ -953,6 +1025,18 @@ export class GameEngine {
     if (this.mapId === 'beast_ball') this.updateBall();
 
     this.checkWinCondition();
+  }
+
+  private clampPhysicsVelocities() {
+    const maxLin = 22;
+    const maxAng = 14;
+    for (const b of this.world.bodies) {
+      if (b.type !== CANNON.Body.DYNAMIC) continue;
+      const spd = b.velocity.length();
+      if (spd > maxLin) b.velocity.scale(maxLin / spd, b.velocity);
+      const aspd = b.angularVelocity.length();
+      if (aspd > maxAng) b.angularVelocity.scale(maxAng / aspd, b.angularVelocity);
+    }
   }
 
   private updateGroundedContacts() {
@@ -1181,32 +1265,35 @@ export class GameEngine {
       const holderBody = holder ? this.playerBodies.get(holder.id) : null;
       if (!holder || !holderBody || !holder.alive || holder.koTimer > 0 || holder.frozenTimer > 0) {
         p.grabbedById = null;
+        this.setCarriedCollision(body, false, GROUP_PLAYER);
       } else {
+        this.setCarriedCollision(body, true, GROUP_PLAYER);
         const fx = Math.sin(holder.rotY);
         const fz = Math.cos(holder.rotY);
-        const targetX = holderBody.position.x + fx * 0.65;
-        const targetY = holderBody.position.y + 1.35;
-        const targetZ = holderBody.position.z + fz * 0.65;
+        // Cleanly above holder's head (no interpenetration!)
+        const targetX = holderBody.position.x + fx * 0.55;
+        const targetY = holderBody.position.y + 1.65;
+        const targetZ = holderBody.position.z + fz * 0.55;
         const dx = targetX - body.position.x;
         const dy = targetY - body.position.y;
         const dz = targetZ - body.position.z;
         body.applyForce(
           new CANNON.Vec3(
-            dx * 460 + (holderBody.velocity.x - body.velocity.x) * 34,
-            dy * 460 + (holderBody.velocity.y - body.velocity.y) * 34 + 450,
-            dz * 460 + (holderBody.velocity.z - body.velocity.z) * 34
+            dx * 420 + (holderBody.velocity.x - body.velocity.x) * 34,
+            dy * 420 + (holderBody.velocity.y - body.velocity.y) * 34 + 450,
+            dz * 420 + (holderBody.velocity.z - body.velocity.z) * 34
           )
         );
         if (justJump) {
           holder.stamina = Math.max(0, holder.stamina - 15);
-          body.applyTorque(new CANNON.Vec3((Math.random() - 0.5) * 80, 0, (Math.random() - 0.5) * 80));
+          body.applyTorque(new CANNON.Vec3((Math.random() - 0.5) * 65, 0, (Math.random() - 0.5) * 65));
           if (holder.stamina <= 0) this.releaseGrab(holder, false);
         }
         return;
       }
     }
 
-    // Carrying Gummy Bear -> Auto-drop & score the moment we enter our own Team Vault!
+    // Carrying Gummy Bear -> Auto-drop & score cleanly into Team Vault!
     if (p.grabbedTargetId?.startsWith('gummy_')) {
       const gm = this.gummies.find((g) => g.id === p.grabbedTargetId);
       const gBody = this.gummyBodies.get(p.grabbedTargetId);
@@ -1215,21 +1302,27 @@ export class GameEngine {
           (p.team === 'red' && body.position.x <= -10.8 && Math.abs(body.position.z) <= 4.2) ||
           (p.team === 'blue' && body.position.x >= 10.8 && Math.abs(body.position.z) <= 4.2);
         if (inOwnVault) {
-          // Auto-deposit cleanly into vault!
           p.grabbedTargetId = null;
           gm.holderId = null;
-          gBody.position.set(p.team === 'red' ? -13.5 : 13.5, 1.0, clamp(body.position.z, -2.5, 2.5));
+          this.setCarriedCollision(gBody, false, GROUP_PROP);
+          gBody.position.set(
+            p.team === 'red' ? -13.5 : 13.5,
+            1.1,
+            clamp(body.position.z + (Math.random() - 0.5) * 1.4, -3.0, 3.0)
+          );
           gBody.velocity.set(0, 0, 0);
+          gBody.angularVelocity.set(0, 0, 0);
           this.gummyPickupCooldown.set(gm.id, 1.2);
         } else {
-          const targetX = body.position.x + Math.sin(p.rotY) * 0.55;
-          const targetY = body.position.y + 1.35;
-          const targetZ = body.position.z + Math.cos(p.rotY) * 0.55;
+          this.setCarriedCollision(gBody, true, GROUP_PROP);
+          const targetX = body.position.x + Math.sin(p.rotY) * 0.5;
+          const targetY = body.position.y + (gm.isGiant ? 1.65 : 1.42);
+          const targetZ = body.position.z + Math.cos(p.rotY) * 0.5;
           gBody.applyForce(
             new CANNON.Vec3(
-              (targetX - gBody.position.x) * 340 + (body.velocity.x - gBody.velocity.x) * 28,
-              (targetY - gBody.position.y) * 340 + (body.velocity.y - gBody.velocity.y) * 28 + gBody.mass * 25,
-              (targetZ - gBody.position.z) * 340 + (body.velocity.z - gBody.velocity.z) * 28
+              (targetX - gBody.position.x) * 320 + (body.velocity.x - gBody.velocity.x) * 28,
+              (targetY - gBody.position.y) * 320 + (body.velocity.y - gBody.velocity.y) * 28 + gBody.mass * 25,
+              (targetZ - gBody.position.z) * 320 + (body.velocity.z - gBody.velocity.z) * 28
             )
           );
         }
@@ -1250,9 +1343,15 @@ export class GameEngine {
     }
 
     const isIce = this.mapId === 'iceberg';
-    const isGrounded =
-      this.groundedBodyIds.has(body.id) ||
-      (body.position.y <= ANIMAL_FOOT_OFFSET + 0.35 && Math.abs(body.velocity.y) < 2.5);
+    const isPhysicallyGrounded = this.groundedBodyIds.has(body.id);
+    if (isPhysicallyGrounded) {
+      this.playerCoyoteTimer.set(p.id, 0.09);
+    } else {
+      const curCoyote = Math.max(0, (this.playerCoyoteTimer.get(p.id) ?? 0) - dt);
+      this.playerCoyoteTimer.set(p.id, curCoyote);
+    }
+    const isGrounded = isPhysicallyGrounded;
+    const canCoyoteJump = (this.playerCoyoteTimer.get(p.id) ?? 0) > 0;
 
     const ragTimer = Math.max(0, (this.playerRagdollTimer.get(p.id) ?? 0) - dt);
     this.playerRagdollTimer.set(p.id, ragTimer);
@@ -1310,27 +1409,19 @@ export class GameEngine {
     if (mag > 0.08) {
       nx = inp.moveX / Math.max(1, mag);
       nz = inp.moveZ / Math.max(1, mag);
-      const targetRot = Math.atan2(nx, nz);
-      let diff = targetRot - p.rotY;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      p.rotY += diff * Math.min(1, dt * 22);
+      // Keep facing locked briefly during punch swing so LoL cursor-aimed attacks look crisp!
+      if (p.punchTimer <= 0.12) {
+        const targetRot = Math.atan2(nx, nz);
+        let diff = targetRot - p.rotY;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        p.rotY += diff * Math.min(1, dt * 22);
+      }
     }
 
-    if (p.dashTimer > 0) {
-      const qYaw = new CANNON.Quaternion();
-      qYaw.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
-      const qPitch = new CANNON.Quaternion();
-      qPitch.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), 0.92);
-      qYaw.mult(qPitch, body.quaternion);
-    } else {
-      const qYaw = new CANNON.Quaternion();
-      qYaw.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
-      const leanAmt = Math.min(0.14, Math.hypot(body.velocity.x, body.velocity.z) * 0.015);
-      const qLean = new CANNON.Quaternion();
-      qLean.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), leanAmt);
-      qYaw.mult(qLean, body.quaternion);
-    }
+    // Keep physics collider cleanly upright (pure Yaw) while standing/dashing
+    // so collider NEVER dips into floor on Dropkick start/end (visual pitch is applied in renderer!)
+    body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
 
     if (p.dashTimer <= 0) {
       // Plush-proportioned speed: ~4.6 m/s matches ~0.62m physical stride length!
@@ -1366,8 +1457,9 @@ export class GameEngine {
         }
       }
 
-      if (justJump && isGrounded) {
+      if (justJump && canCoyoteJump) {
         body.velocity.y = 9.2;
+        this.playerCoyoteTimer.set(p.id, 0);
       }
 
       // Simplified Action 1: Punch / Use Weapon / Throw Carried Target (LMB aims toward cursor!)
@@ -1599,7 +1691,7 @@ export class GameEngine {
             ib.mass = 3.5;
             ib.updateMassProperties();
             ib.collisionResponse = true;
-            ib.position.set(body.position.x + fx * 1.1, body.position.y + 0.6, body.position.z + fz * 1.1);
+            ib.position.set(body.position.x + fx * 0.6, body.position.y + 0.55, body.position.z + fz * 0.6);
             ib.velocity.set(fx * 13 + body.velocity.x * 0.35, 6.8, fz * 13 + body.velocity.z * 0.35);
             ib.angularVelocity.set(6, 3, -5);
             ib.wakeUp();
@@ -1742,6 +1834,7 @@ export class GameEngine {
       const gb = this.gummyBodies.get(tid);
       if (gm && gb) {
         gm.holderId = null;
+        this.setCarriedCollision(gb, false, GROUP_PROP);
         this.gummyPickupCooldown.set(gm.id, 0.7);
         if (throwForward) {
           const throwSpd = gm.isGiant ? 9.5 : 13.5;
@@ -1761,6 +1854,7 @@ export class GameEngine {
     const vb = victim ? this.playerBodies.get(victim.id) : null;
     if (victim && vb) {
       victim.grabbedById = null;
+      this.setCarriedCollision(vb, false, GROUP_PLAYER);
       if (throwForward) {
         this.setBodyRagdoll(victim, vb, true, 0.95);
         vb.velocity.set(
@@ -1793,7 +1887,7 @@ export class GameEngine {
     ib.mass = 3.5;
     ib.updateMassProperties();
     ib.collisionResponse = true;
-    ib.position.set(pBody.position.x + fx * 1.1, pBody.position.y + 0.5, pBody.position.z + fz * 1.1);
+    ib.position.set(pBody.position.x + fx * 0.6, pBody.position.y + 0.5, pBody.position.z + fz * 0.6);
     if (toss) {
       ib.velocity.set(fx * 9.5, 4.8, fz * 9.5);
       ib.angularVelocity.set(5, 3, -5);
@@ -1923,19 +2017,23 @@ export class GameEngine {
       pr.z += pr.vz * dt;
 
       if (pr.kind === 'freeze_bolt') {
-        let hit = false;
-        for (const p of this.players) {
-          if (p.id === pr.ownerId || !p.alive || p.grabbedById) continue;
-          const pb = this.playerBodies.get(p.id);
-          if (!pb) continue;
-          if (Math.hypot(pb.position.x - pr.x, pb.position.z - pr.z) < 1.15 && Math.abs(pb.position.y - pr.y) < 1.35) {
-            p.frozenTimer = 3.5;
-            if (p.grabbedTargetId) this.releaseGrab(p, false);
-            this.setBodyRagdoll(p, pb, true, 3.5);
-            pb.applyImpulse(new CANNON.Vec3(pr.vx * 3.0, 20, pr.vz * 3.0));
-            this.emit('freeze', pb.position.x, pb.position.y, pb.position.z);
-            hit = true;
-            break;
+        let hit = this.projectileHitsObstacle(pr.x, pr.y, pr.z);
+        if (hit) {
+          this.emit('freeze', pr.x, pr.y, pr.z);
+        } else {
+          for (const p of this.players) {
+            if (p.id === pr.ownerId || !p.alive || p.grabbedById) continue;
+            const pb = this.playerBodies.get(p.id);
+            if (!pb) continue;
+            if (Math.hypot(pb.position.x - pr.x, pb.position.z - pr.z) < 1.15 && Math.abs(pb.position.y - pr.y) < 1.35) {
+              p.frozenTimer = 3.5;
+              if (p.grabbedTargetId) this.releaseGrab(p, false);
+              this.setBodyRagdoll(p, pb, true, 3.5);
+              pb.applyImpulse(new CANNON.Vec3(pr.vx * 3.0, 20, pr.vz * 3.0));
+              this.emit('freeze', pb.position.x, pb.position.y, pb.position.z);
+              hit = true;
+              break;
+            }
           }
         }
         if (hit || pr.life <= 0) {
@@ -1983,6 +2081,21 @@ export class GameEngine {
     }
   }
 
+  private projectileHitsObstacle(x: number, y: number, z: number): boolean {
+    if (this.mapId === 'submarine') {
+      // Conning tower at (0, -4.2) radius 2.15
+      if (Math.hypot(x, z + 4.2) < 2.2 && y < 3.1) return true;
+    } else if (this.mapId === 'gummy_heist') {
+      for (const bz of [-6.4, 6.4]) {
+        if (Math.hypot(x, z - bz) < 1.4 && y < 1.6) return true;
+      }
+      if (Math.abs(x) > 16.5 && Math.abs(z) < 4.5 && y < 3.0) return true;
+    } else if (this.mapId === 'beast_ball') {
+      if (Math.abs(z) > 11.0 || (Math.abs(x) > 18.0 && Math.abs(z) >= 4.4)) return true;
+    }
+    return false;
+  }
+
   private updateGummies() {
     let redTotal = 0;
     let blueTotal = 0;
@@ -1994,6 +2107,7 @@ export class GameEngine {
         const holder = this.players.find((p) => p.id === gm.holderId);
         if (!holder || !holder.alive || holder.koTimer > 0 || holder.grabbedTargetId !== gm.id) {
           gm.holderId = null;
+          this.setCarriedCollision(gb, false, GROUP_PROP);
         }
         continue;
       }
@@ -2036,7 +2150,7 @@ export class GameEngine {
     const b = this.ballBody;
     if (!b || !this.ball) return;
 
-    const inGoalZ = Math.abs(b.position.z) < 4.3;
+    const inGoalZ = Math.abs(b.position.z) < 4.3 && b.position.y < 3.85;
     if (b.position.x < -18.2 && inGoalZ) {
       this.blueScore += 1;
       this.emit('goal', -18, 1.5, 0, 'VÀOOO! ĐỘI XANH', '#3b82f6');

@@ -34,6 +34,7 @@ export interface NetworkCallbacks {
   onLobbyUpdate: (players: LobbyPlayer[], settings: RoomSettings, roomCode: string) => void;
   onSnapshot: (snapshot: MatchSnapshot) => void;
   onPeerInput: (peerId: string, input: PlayerInput) => void;
+  onPeerLeft?: (peerId: string) => void;
   onStatus: (status: 'idle' | 'connecting' | 'connected' | 'error', msg?: string) => void;
 }
 
@@ -133,6 +134,7 @@ export class NetworkManager {
       conn.on('close', () => {
         this.guestConns.delete(conn.peer);
         this.lobbyPlayers = this.lobbyPlayers.filter((p) => p.id !== conn.peer);
+        this.callbacks.onPeerLeft?.(conn.peer);
         this.emitLobby();
       });
     });
@@ -167,6 +169,7 @@ export class NetworkManager {
 
       const timeout = window.setTimeout(() => {
         if (!conn.open) {
+          this.disconnect();
           this.callbacks.onStatus('error', `Không tìm thấy phòng "${code}". Kiểm tra lại mã phòng!`);
         }
       }, 9000);
@@ -198,11 +201,13 @@ export class NetworkManager {
       });
 
       conn.on('close', () => {
+        this.disconnect();
         this.callbacks.onStatus('error', 'Chủ phòng đã ngắt kết nối.');
       });
     });
 
     peer.on('error', (err) => {
+      this.disconnect();
       this.callbacks.onStatus('error', `Không thể kết nối phòng ${code} (${err.type}).`);
     });
   }

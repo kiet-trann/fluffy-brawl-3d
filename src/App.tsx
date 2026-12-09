@@ -220,13 +220,19 @@ export default function App() {
       onPeerInput: (peerId, input) => {
         engineRef.current.setInput(peerId, input);
       },
+      onPeerLeft: (peerId) => {
+        engineRef.current.removeDisconnectedPlayer(peerId);
+      },
       onStatus: (st, msg) => {
         setStatus(st);
         setStatusMsg(msg || '');
         if (st === 'error' && net.role === 'none') {
+          moveTargetRef.current = null;
           setInRoom(false);
+          setIsHost(false);
           setLocalId('local-preview');
           engineRef.current.phase = 'lobby';
+          setSnapshot(null);
         }
       },
     });
@@ -465,6 +471,8 @@ export default function App() {
       snapshotRef.current = lobbySnap;
       setSnapshot(lobbySnap);
       net.broadcastSnapshot(lobbySnap);
+    } else {
+      handleLeaveRoom();
     }
   };
 
