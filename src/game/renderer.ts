@@ -92,6 +92,8 @@ export class GameRenderer {
 
   private camTarget = new THREE.Vector3(0, 0.5, 0);
   private camPos = new THREE.Vector3(0, 20, 22);
+  private zoomFactor = 1.0;
+  private targetZoom = 1.0;
   private scratchTarget = new THREE.Vector3();
   private scratchPos = new THREE.Vector3();
   private scratchDesired = new THREE.Vector3();
@@ -181,7 +183,14 @@ export class GameRenderer {
     this.scene.add(this.moveMarker);
 
     window.addEventListener('resize', this.handleResize);
+    this.renderer.domElement.addEventListener('wheel', this.handleWheel, { passive: false });
   }
+
+  private handleWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const step = Math.sign(e.deltaY) * 0.09;
+    this.targetZoom = Math.max(0.52, Math.min(1.55, this.targetZoom + step));
+  };
 
   // Project PC screen cursor coordinates directly onto the 3D arena floor!
   public screenToWorldFloor(clientX: number, clientY: number): { x: number; z: number } | null {
@@ -856,10 +865,17 @@ export class GameRenderer {
       if (c.position.x > 46) c.position.x = -46;
     }
 
+    // Smooth mouse-wheel zoom interpolation
+    this.zoomFactor += (this.targetZoom - this.zoomFactor) * Math.min(1, dt * 10);
+
     if (!snapshot) {
       if (this.currentMapId !== 'submarine') this.buildMap('submarine');
       const a = this.animTime * 0.14;
-      this.camera.position.set(Math.sin(a) * 26, 15, Math.cos(a) * 26);
+      this.camera.position.set(
+        Math.sin(a) * 26 * this.zoomFactor,
+        15 * this.zoomFactor,
+        Math.cos(a) * 26 * this.zoomFactor
+      );
       this.camera.lookAt(0, 0.5, 0);
       if (this.oceanMesh) this.oceanMesh.position.y = -1.85;
       this.renderer.render(this.scene, this.camera);
@@ -1274,7 +1290,11 @@ export class GameRenderer {
 
     this.scratchTarget.set(focusX, 0.5, focusZ);
     this.camTarget.lerp(this.scratchTarget, Math.min(1, dt * 6));
-    this.scratchDesired.set(focusX * 0.85, camHeight, focusZ * 0.65 + camBack);
+    this.scratchDesired.set(
+      focusX * 0.85,
+      camHeight * this.zoomFactor,
+      focusZ * 0.65 + camBack * this.zoomFactor
+    );
     this.camPos.lerp(this.scratchDesired, Math.min(1, dt * 5));
 
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.8);
@@ -1303,6 +1323,7 @@ export class GameRenderer {
 
   public dispose() {
     window.removeEventListener('resize', this.handleResize);
+    this.renderer.domElement.removeEventListener('wheel', this.handleWheel);
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
