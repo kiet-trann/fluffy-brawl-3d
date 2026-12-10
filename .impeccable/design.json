@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T07:08:00+07:00",
+  "title": "Design System: Fluffy Brawl 3D",
+  "extensions": {
+    "colorMeta": {
+      "kraft-board": {
+        "role": "primary",
+        "displayName": "Kraft Paperboard",
+        "canonical": "#D07A3A",
+        "tonalRamp": ["#3B1D09", "#5E3011", "#85461B", "#AB5D26", "#D07A3A", "#DF965E", "#EBB68A", "#F7DAC1"]
+      },
+      "kraft-board-light": {
+        "role": "primary",
+        "displayName": "Kraft Highlight",
+        "canonical": "#DC894B",
+        "tonalRamp": ["#40210B", "#663614", "#8F4E20", "#B7682F", "#DC894B", "#E7A470", "#F1C29B", "#FAE1CB"]
+      },
+      "kraft-board-deep": {
+        "role": "primary",
+        "displayName": "Pressed Kraft Fold",
+        "canonical": "#B56226",
+        "tonalRamp": ["#311706", "#51280C", "#743B14", "#964E1D", "#B56226", "#CC7E45", "#E0A475", "#F2CEB0"]
+      },
+      "ink-black": {
+        "role": "neutral",
+        "displayName": "Archival Ink Black",
+        "canonical": "#0D0D0D",
+        "tonalRamp": ["#0D0D0D", "#22201E", "#3A3734", "#55514C", "#746F68", "#99938B", "#C3BEB6", "#EAE6DF"]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Warm Espresso Ink",
+        "canonical": "#261D17",
+        "tonalRamp": ["#16110E", "#261D17", "#3D3027", "#59483B", "#786354", "#9C8777", "#C4B3A6", "#EBE3DC"]
+      },
+      "tissue-white": {
+        "role": "neutral",
+        "displayName": "Wrapping Tissue White",
+        "canonical": "#F6F6F6",
+        "tonalRamp": ["#2A2826", "#4A4744", "#6E6A65", "#938F89", "#B9B4AD", "#D7D3CC", "#EAE6DF", "#F6F6F6"]
+      },
+      "tissue-muted": {
+        "role": "neutral",
+        "displayName": "Folded Tissue Crease",
+        "canonical": "#EAE6DF",
+        "tonalRamp": ["#2D2A26", "#4E4943", "#716B62", "#968E83", "#B8B0A4", "#D3CCC0", "#EAE6DF", "#F8F6F2"]
+      },
+      "shelf-recess": {
+        "role": "neutral",
+        "displayName": "Recessed Shelf Pocket",
+        "canonical": "#16110E",
+        "tonalRamp": ["#0D0A08", "#16110E", "#2B221D", "#453830", "#645349", "#89776C", "#B6A69C", "#E5DCD6"]
+      },
+      "disabled-kraft": {
+        "role": "neutral",
+        "displayName": "Muted Kraft Disabled",
+        "canonical": "#C7B29E",
+        "tonalRamp": ["#2E2219", "#4B3A2C", "#6C5644", "#8F7660", "#B0967F", "#C7B29E", "#DFD0C2", "#F4ECE5"]
+      },
+      "disabled-ink": {
+        "role": "neutral",
+        "displayName": "Disabled Dark Ink",
+        "canonical": "#2E2219",
+        "tonalRamp": ["#1A130E", "#2E2219", "#48372A", "#66503F", "#876E5B", "#AA917E", "#CEBAAF", "#EFE5DE"]
+      },
+      "swatch-forest": {
+        "role": "secondary",
+        "displayName": "Archival Forest",
+        "canonical": "#56734D",
+        "tonalRamp": ["#192416", "#2A3B25", "#3E5437", "#56734D", "#729168", "#93B08A", "#B9CFB2", "#E0ECDC"]
+      },
+      "swatch-steel": {
+        "role": "secondary",
+        "displayName": "Archival Steel Blue",
+        "canonical": "#4A6B8A",
+        "tonalRamp": ["#14202B", "#22364A", "#34506B", "#4A6B8A", "#6889A8", "#8BA8C4", "#B4C9DE", "#DEE8F2"]
+      },
+      "swatch-violet": {
+        "role": "secondary",
+        "displayName": "Archival Violet",
+        "canonical": "#6B4D8E",
+        "tonalRamp": ["#1F142B", "#34224A", "#4E356E", "#6B4D8E", "#876AA8", "#A68CC4", "#C7B5DE", "#E8DFF2"]
+      },
+      "swatch-brick": {
+        "role": "secondary",
+        "displayName": "Archival Brick Red",
+        "canonical": "#B13A2E",
+        "tonalRamp": ["#330E0A", "#571A14", "#82281F", "#B13A2E", "#CC5A4E", "#DF8177", "#EFB0A9", "#FADCD8"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display Condensed", "purpose": "Brand plaque and match-over victory headline." },
+      "headline": { "displayName": "Headline Condensed", "purpose": "Primary archive rail headings and launch CTAs." },
+      "title": { "displayName": "Box End-Label Title", "purpose": "Stackable plushie/arena box titles and shelf headers." },
+      "body": { "displayName": "Vietnamese UI Body", "purpose": "Taglines, arena descriptions, tips, player names, and legends." },
+      "label": { "displayName": "Tabular Mono Spec", "purpose": "Room codes, clocks, FPS, edition tags, and keycaps." }
+    },
+    "shadows": [
+      { "name": "box-rest", "value": "0 10px 26px rgba(13, 13, 13, 0.26), 0 2px 6px rgba(13, 13, 13, 0.18)", "purpose": "Resting kraft plaques and archive shelf frames over 3D arena." },
+      { "name": "drawer-pulled", "value": "8px 14px 28px rgba(13, 13, 13, 0.42), 0 3px 10px rgba(13, 13, 13, 0.24)", "purpose": "Selected box slid left out of the recessed shelf pocket." },
+      { "name": "tissue-slip", "value": "0 12px 32px rgba(13, 13, 13, 0.28), 0 2px 8px rgba(13, 13, 13, 0.14)", "purpose": "Floating tissue-white HUD scoreboards and telemetry slips." }
+    ],
+    "motion": [
+      { "name": "ease-drawer", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Horizontal drawer pull (-14px desktop, -6px mobile) and entrance slides." },
+      { "name": "duration-drawer", "value": "240ms", "purpose": "Box pull-out transition duration." },
+      { "name": "duration-press", "value": "140ms", "purpose": "Button hover lift and focus transitions." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Ink Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast stark ink CTA for creating online rooms and launching matches.",
+      "html": "<button class=\"ds-btn-ink\"><span>TẠO PHÒNG ONLINE</span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button>",
+      "css": ".ds-btn-ink { display: inline-flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; background: var(--box-ink, #0D0D0D); color: var(--box-tissue, #F6F6F6); border: 1.5px solid #0D0D0D; border-radius: 3px; padding: 10px 16px; font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; cursor: pointer; transition: background-color 0.14s ease, transform 0.14s cubic-bezier(0.22,1,0.36,1), box-shadow 0.14s ease; } .ds-btn-ink:hover { background: #201C19; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(13,13,13,0.22); } .ds-btn-ink:focus-visible { outline: 2px solid #0D0D0D; outline-offset: 2px; }"
+    },
+    {
+      "name": "Tissue Utility Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Crisp tissue-white surface button for utility actions, join room, and secondary links.",
+      "html": "<button class=\"ds-btn-tissue\">Đồ họa Cao</button>",
+      "css": ".ds-btn-tissue { display: inline-flex; align-items: center; gap: 6px; background: var(--box-tissue, #F6F6F6); color: var(--box-ink, #0D0D0D); border: 1.5px solid #0D0D0D; border-radius: 3px; padding: 7px 12px; font-family: 'Be Vietnam Pro', sans-serif; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease; } .ds-btn-tissue:hover { background: #FFFFFF; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(13,13,13,0.2); } .ds-btn-tissue:disabled { background: #C7B29E; color: #2E2219; border-color: #2E2219; cursor: not-allowed; } .ds-btn-tissue:focus-visible { outline: 2px solid #0D0D0D; outline-offset: 2px; }"
+    },
+    {
+      "name": "Archive Text Input",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "High-contrast tissue-white field with dark ink border and AA placeholder contrast.",
+      "html": "<input class=\"ds-input\" placeholder=\"K7M2 HOẶC DÁN LINK...\" />",
+      "css": ".ds-input { width: 100%; background: #F6F6F6; color: #0D0D0D; border: 1.5px solid #0D0D0D; border-radius: 3px; padding: 6px 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; transition: background-color 0.14s ease, box-shadow 0.14s ease; } .ds-input::placeholder { color: rgba(26, 20, 15, 0.72); opacity: 1; } .ds-input:focus { background: #FFFFFF; box-shadow: 0 0 0 2px rgba(13, 13, 13, 0.2); outline: none; }"
+    },
+    {
+      "name": "Stackable Plushie Box End-Label",
+      "kind": "card",
+      "refersTo": "card-box",
+      "description": "Signature kraft box card with top finger-pull notch, one-line silhouette, and 4-chip right swatch column.",
+      "html": "<div class=\"ds-shelf\"><div class=\"ds-box ds-box-pulled\"><div class=\"ds-notch\"></div><div class=\"ds-box-body\"><div class=\"ds-box-top\"><div><div class=\"ds-box-title\">NEMO CORGI</div><div class=\"ds-box-sub\">Mông tròn húc cực lực</div></div><svg width=\"42\" height=\"34\" viewBox=\"0 0 64 48\" fill=\"none\" stroke=\"#0D0D0D\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 20L12 7L23 15C27 14 37 14 41 15L52 7L49 20C53 24 54 31 50 37C46 42 38 43 32 43C26 43 18 42 14 37C10 31 11 24 15 20Z\"/><circle cx=\"24\" cy=\"25\" r=\"1.7\" fill=\"#0D0D0D\"/><circle cx=\"40\" cy=\"25\" r=\"1.7\" fill=\"#0D0D0D\"/></svg></div><div class=\"ds-box-meta\"><span>MẪU 01 • CAM / KEM</span><span>ĐANG CHỌN</span></div></div><div class=\"ds-swatches\"><span style=\"background:#F59E0B\"></span><span style=\"background:#D07A3A\"></span><span style=\"background:#F6F6F6\"></span><span style=\"background:#B13A2E\"></span></div></div></div>",
+      "css": ".ds-shelf { background: #16110E; padding-left: 16px; border: 1.5px solid #0D0D0D; } .ds-box { position: relative; display: flex; background: var(--box-tissue, #F6F6F6); color: #0D0D0D; border: 1.5px solid #0D0D0D; border-radius: 2px; transition: transform 0.24s cubic-bezier(0.22,1,0.36,1); } .ds-box-pulled { transform: translateX(-12px); box-shadow: 8px 14px 28px rgba(13,13,13,0.42); } .ds-notch { position: absolute; top: -1px; left: 50%; transform: translateX(-50%); width: 26px; height: 10px; background: #0D0D0D; border-radius: 0 0 999px 999px; } .ds-box-body { flex: 1; padding: 12px 12px 8px; } .ds-box-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .ds-box-title { font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 800; line-height: 1.08; } .ds-box-sub { font-family: 'Be Vietnam Pro', sans-serif; font-size: 11px; font-weight: 600; color: #261D17; margin-top: 2px; } .ds-box-meta { margin-top: 8px; padding-top: 5px; border-top: 1px solid rgba(13,13,13,0.25); display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 700; } .ds-swatches { width: 11px; display: flex; flex-direction: column; border-left: 1px solid #0D0D0D; } .ds-swatches span { flex: 1; border-bottom: 1px solid #0D0D0D; } .ds-swatches span:last-child { border-bottom: none; }"
+    },
+    {
+      "name": "HUD Telemetry Gauge",
+      "kind": "custom",
+      "refersTo": "card-tissue",
+      "description": "12px segmented Stamina and KO combat bar with quarter-threshold tick dividers.",
+      "html": "<div class=\"ds-gauge-wrap\"><div class=\"ds-gauge-head\"><span>THỂ LỰC</span><span>100%</span></div><div class=\"ds-gauge-track\"><div class=\"ds-gauge-fill\" style=\"width:75%\"></div><div class=\"ds-gauge-ticks\"><span></span><span></span><span></span><span></span></div></div></div>",
+      "css": ".ds-gauge-wrap { font-family: 'JetBrains Mono', monospace; color: #0D0D0D; width: 160px; } .ds-gauge-head { display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; margin-bottom: 4px; } .ds-gauge-track { position: relative; height: 12px; background: #EAE6DF; border: 1px solid #0D0D0D; border-radius: 2px; overflow: hidden; } .ds-gauge-fill { height: 100%; background: #56734D; } .ds-gauge-ticks { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(4, 1fr); } .ds-gauge-ticks span { border-right: 1px solid rgba(13,13,13,0.2); } .ds-gauge-ticks span:last-child { border-right: none; }"
+    },
+    {
+      "name": "Local Player Scoreboard Chip",
+      "kind": "chip",
+      "refersTo": "button-primary",
+      "description": "Inverted stark ink survival badge with warm kraft accent ring for instant self-identification.",
+      "html": "<span class=\"ds-me-chip\">BẠN • 2</span>",
+      "css": ".ds-me-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; background: #0D0D0D; color: #F6F6F6; border: 1px solid #0D0D0D; border-radius: 2px; box-shadow: 0 0 0 2px #D07A3A; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Plushie Box Archive",
+    "overview": "Fluffy Brawl 3D frames its entire party-brawler interface as a physical collector's archive of stacked plushie shoeboxes docked cleanly along the edge of a live 3D arena. Rather than smothering the playable Three.js warmup stage under bubbly cartoon modals or frosted-glass popups, the interface behaves like tactile corrugated cardboard end-labels seated inside a dark recessed shelf: pulling out a character or arena slides its box toward the stage to expose crisp crinkled wrapping tissue inside.\n\nEvery surface commits to real physical material — seamless fibrous kraft paperboard (public/textures/kraft-board.png) paired with crinkled shoebox tissue paper (public/textures/tissue-paper.png), stark ink structural hairlines, one-line contour animal silhouettes, and vertical 4-chip colorway swatch columns. In active matches, the exact same paper-and-ink language contracts into high-contrast, sub-second HUD slips that stay pinned to the perimeter so combat readability never competes with the 3D physics arena.",
+    "keyCharacteristics": [
+      "Tactile physical materials (fibrous kraft board + crinkled tissue paper rasters) instead of flat fills or plastic gloss.",
+      "Unobstructed live 3D stage: 70% open on desktop (1440px+) and top ~44% open on mobile (390px).",
+      "Crisp architectural ink geometry (1.5px ink rules, 3px folded-cardboard corners, zero bubbly rounded-3xl pills).",
+      "Edge-to-edge stackable boxes inside a dark recessed shelf pocket with horizontal drawer-pull selection.",
+      "Custom one-line SVG animal silhouettes and weapon glyphs replacing emoji icons everywhere."
+    ],
+    "rules": [
+      {
+        "name": "The Tissue-On-Pull Rule",
+        "body": "Kraft cardboard is the resting closed state; tissue white appears when a box is pulled open, a live HUD telemetry slip is active, or an input invites typing.",
+        "section": "colors"
+      },
+      {
+        "name": "The Zero-Opacity-Disabled Rule",
+        "body": "Never fade disabled buttons with raw opacity < 0.6 over kraft board; always swap to disabled-kraft + disabled-ink so disabled controls stay legible.",
+        "section": "colors"
+      },
+      {
+        "name": "The Diacritic-Breathing Rule",
+        "body": "Keep Barlow Condensed at weight 700–800 and line-height >= 1.04 (never 900 at small sizes) so stacked Vietnamese diacritics stay crisp and unclogged.",
+        "section": "typography"
+      },
+      {
+        "name": "The Honest-Mono Rule",
+        "body": "Use JetBrains Mono strictly for machine/numeric data (room codes, timers, FPS, edition tags, keycaps), never as decorative body copy.",
+        "section": "typography"
+      },
+      {
+        "name": "The Zero-Hard-Offset Rule",
+        "body": "Never use cartoon zero-blur offset shadows (0 4px 0 #1f2430) or heavy text strokes; all elevation uses diffused multi-layer shadows.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the live 3D warmup arena unobstructed (~70% open on desktop, top ~42–44% open on mobile) and mark every interactive panel container with .ui-surface so UI clicks never pass through to 3D punch/move handlers.",
+      "Do reserve the semi-circular finger-pull notch exclusively for stackable Plushie Boxes and Arena Boxes inside a recessed shelf wall.",
+      "Do use custom one-line ink SVG silhouettes (AnimalSilhouette, WeaponGlyph) and lucide-react icons across all UI surfaces.",
+      "Do pair kraft-board.png and tissue-paper.png seamless raster textures with truthful Vietnamese copy and tabular JetBrains Mono readouts.",
+      "Do keep Bot AI and Vòng settings pinned above the Match Launch CTA in the In-Room Lobby and keep HUD Stamina/KO bars at 12px height with quarter tick marks."
+    ],
+    "donts": [
+      "Don't place micro eyebrow/kicker labels above headings; lead with the heading and place edition/colorway metadata inline or underneath.",
+      "Don't stamp finger-pull notches onto non-box chrome (brand header, room code header, tissue slips, HUD scoreboards, or countdown banners).",
+      "Don't use thick colored border-left / border-right stripes (> 1px), cartoon zero-blur offset shadows (0 4px 0 #1f2430), text strokes, or emoji icons.",
+      "Don't invent fake per-character physics stats (WT/SPD) or mix untranslated English labels (Scroll, AMBER / CREAM) into Vietnamese UI surfaces.",
+      "Don't hide disabled buttons behind low opacity over kraft board or leave hollow background gaps between stacked shelf boxes."
+    ]
+  }
+}

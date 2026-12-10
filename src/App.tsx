@@ -296,7 +296,7 @@ export default function App() {
     };
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('button, input, .toy-card')) return;
+      if (target?.closest('button, input, .ui-surface')) return;
       sound.unlock();
       mouseRef.current.clientX = e.clientX;
       mouseRef.current.clientY = e.clientY;

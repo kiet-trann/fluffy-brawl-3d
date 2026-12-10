@@ -1,19 +1,17 @@
 import React, { useState } from 'react';
 import {
+  ArrowRight,
   Bot,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Crown,
-  Eye,
-  EyeOff,
-  Gamepad2,
   Gauge,
   Link2,
   LogOut,
   Play,
   Shield,
-  Sparkles,
-  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -27,6 +25,21 @@ import {
   TeamId,
 } from '../game/types';
 import { QualityLevel } from '../game/renderer';
+import { ANIMAL_ARCHIVE_META, AnimalSilhouette } from './AnimalIcons';
+
+const MAP_SWATCHES: Record<MapId, [string, string, string, string]> = {
+  submarine: ['#D07A3A', '#4A6B8A', '#B13A2E', '#0D0D0D'],
+  iceberg: ['#4A6B8A', '#F6F6F6', '#38BDF8', '#56734D'],
+  gummy_heist: ['#B13A2E', '#6B4D8E', '#D07A3A', '#F6F6F6'],
+  beast_ball: ['#56734D', '#D07A3A', '#4A6B8A', '#B13A2E'],
+};
+
+const MAP_CODES: Record<MapId, string> = {
+  submarine: 'SÀN 01',
+  iceberg: 'SÀN 02',
+  gummy_heist: 'SÀN 03',
+  beast_ball: 'SÀN 04',
+};
 
 interface LobbyScreenProps {
   inRoom: boolean;
@@ -86,6 +99,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const selectedMap = MAPS.find((m) => m.id === settings.mapId) ?? MAPS[0];
   const isTeamMap = selectedMap.mode !== 'last_stand';
   const me = players.find((p) => p.id === localId);
+  const activeSpecies = me?.species ?? localSpecies;
 
   const handleNameChange = (v: string) => {
     localStorage.setItem('fb3d_name', v);
@@ -112,394 +126,570 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col items-center justify-between p-4 md:p-5 pointer-events-none">
-      {/* Top Bar */}
-      <div className="w-full max-w-6xl flex flex-wrap items-center justify-between gap-2 pointer-events-auto">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-amber-400 border-3 border-[#1f2430] shadow-[0_4px_0_#1f2430] flex items-center justify-center text-2xl animate-float">
-            🐾
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col md:flex-row justify-between p-3 md:p-5 gap-2.5 md:gap-4">
+      {/* LEFT / CENTER STAGE OVERLAY: Keeps live 3D arena open on Desktop (~70%) AND Mobile (top ~42%) */}
+      <div className="flex flex-col justify-between items-start min-w-0 flex-1">
+        {/* Top-Left Brand Plaque & Utility Controls (NO box-notch on header chrome!) */}
+        <div className="w-full md:w-auto flex flex-wrap items-start justify-between md:justify-start gap-2 pointer-events-auto">
+          <div className="ui-surface archive-board flex overflow-hidden max-w-full">
+            <div className="px-3 py-2 md:px-4 md:py-2.5 flex items-center gap-3">
+              <div className="w-10 h-10 md:w-11 md:h-11 bg-[#0D0D0D] text-[#F6F6F6] rounded-[2px] flex items-center justify-center shrink-0">
+                <AnimalSilhouette species={activeSpecies} className="w-8 h-8" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-display text-[26px] md:text-[36px] font-extrabold uppercase tracking-[0.02em] leading-[1.04] text-[#0D0D0D] truncate">
+                  FLUFFY BRAWL 3D
+                </h1>
+                <p className="text-[11px] font-bold text-[#1E1712] mt-0.5 leading-tight truncate">
+                  Chạy thử trực tiếp trên sàn 3D trong khi chờ phòng
+                </p>
+              </div>
+            </div>
+            <div className="swatch-column" aria-hidden="true">
+              <span className="swatch-chip" style={{ backgroundColor: '#56734D' }} />
+              <span className="swatch-chip" style={{ backgroundColor: '#4A6B8A' }} />
+              <span className="swatch-chip" style={{ backgroundColor: '#6B4D8E' }} />
+              <span className="swatch-chip" style={{ backgroundColor: '#B13A2E' }} />
+            </div>
           </div>
-          <div>
-            <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight text-amber-300 text-stroke leading-none">
-              FLUFFY BRAWL 3D
-            </h1>
-            <p className="text-xs font-extrabold text-white/95 text-stroke-sm mt-0.5">
-              Chạy thử ngay bằng WASD hoặc Chuột trong khi chờ phòng!
-            </p>
+
+          {/* Utility Buttons */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <button
+              onClick={() => setPanelCollapsed((v) => !v)}
+              className="ui-surface archive-btn archive-btn-tissue px-2.5 md:px-3 py-1.5 md:py-2 text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              {panelCollapsed ? (
+                <>
+                  <ChevronLeft className="w-4 h-4" />
+                  Mở Tủ Hộp
+                </>
+              ) : (
+                <>
+                  <ChevronRight className="w-4 h-4" />
+                  Thu gọn
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={onToggleQuality}
+              className="ui-surface archive-btn archive-btn-tissue px-2.5 md:px-3 py-1.5 md:py-2 text-xs font-bold flex items-center gap-1 cursor-pointer"
+              title="Chuyển mức đồ họa"
+            >
+              <Gauge className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {quality === 'fast' ? 'Siêu mượt' : 'Đồ họa Cao'}
+              </span>
+              <span className="sm:hidden">{quality === 'fast' ? 'Mượt' : 'Cao'}</span>
+            </button>
+
+            <button
+              onClick={onToggleMute}
+              className="ui-surface archive-btn archive-btn-tissue p-1.5 md:p-2 cursor-pointer"
+              title={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+              aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+            >
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+
+            {inRoom && (
+              <button
+                onClick={onLeaveRoom}
+                className="ui-surface archive-btn bg-[#B13A2E] text-[#F6F6F6] hover:bg-[#962E24] px-2.5 md:px-3 py-1.5 md:py-2 text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Rời
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setPanelCollapsed((v) => !v)}
-            className="toy-btn bg-amber-300 text-[#1f2430] px-3 py-2 rounded-xl font-extrabold flex items-center gap-1.5 text-xs md:text-sm cursor-pointer"
-          >
-            {panelCollapsed ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-            {panelCollapsed ? 'Hiện Menu' : 'Thu gọn để chạy thử'}
-          </button>
-          <button
-            onClick={onToggleQuality}
-            className="toy-btn bg-white text-[#1f2430] px-3 py-2 rounded-xl font-extrabold flex items-center gap-1.5 text-xs md:text-sm cursor-pointer"
-          >
-            <Gauge className="w-4 h-4 text-emerald-600" />
-            {quality === 'fast' ? 'Siêu mượt' : 'Đồ họa Cao'}
-          </button>
-          <button
-            onClick={onToggleMute}
-            className="toy-btn bg-white text-[#1f2430] p-2 rounded-xl cursor-pointer"
-            title={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          {inRoom && (
+        {/* Bottom-Left Controls Slip & Collapsed Quick-Start */}
+        <div className="flex flex-col items-start gap-2 max-w-full">
+          {panelCollapsed && inRoom && isHost && (
             <button
-              onClick={onLeaveRoom}
-              className="toy-btn bg-rose-500 text-white px-3 py-2 rounded-xl font-extrabold flex items-center gap-1.5 text-xs md:text-sm cursor-pointer"
+              onClick={onStartMatch}
+              disabled={players.length + settings.botCount < 2}
+              className="ui-surface pointer-events-auto archive-btn archive-btn-ink px-5 py-2.5 font-display text-xl font-extrabold uppercase tracking-wide flex items-center gap-2 cursor-pointer"
             >
-              <LogOut className="w-4 h-4" />
-              Rời
+              <Play className="w-4 h-4 fill-current text-[#D07A3A]" />
+              Bắt đầu chiến
             </button>
           )}
+
+          <div className="ui-surface archive-tissue px-3.5 py-2 hidden md:flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-[#0D0D0D]">
+            <span>
+              <kbd className="font-mono-spec px-1.5 py-0.5 bg-[#0D0D0D] text-[#F6F6F6] rounded-[2px] text-[10px]">
+                RMB / WASD
+              </kbd>{' '}
+              Chạy
+            </span>
+            <span className="text-[#0D0D0D]/30">/</span>
+            <span>
+              <kbd className="font-mono-spec px-1.5 py-0.5 bg-[#0D0D0D] text-[#F6F6F6] rounded-[2px] text-[10px]">
+                LMB / Q
+              </kbd>{' '}
+              Đấm &amp; Ném
+            </span>
+            <span className="text-[#0D0D0D]/30">/</span>
+            <span>
+              <kbd className="font-mono-spec px-1.5 py-0.5 bg-[#0D0D0D] text-[#F6F6F6] rounded-[2px] text-[10px]">
+                Shift
+              </kbd>{' '}
+              Húc thẳng
+            </span>
+            <span className="text-[#0D0D0D]/30">/</span>
+            <span>
+              <kbd className="font-mono-spec px-1.5 py-0.5 bg-[#0D0D0D] text-[#F6F6F6] rounded-[2px] text-[10px]">
+                Space
+              </kbd>{' '}
+              Nhảy
+            </span>
+            <span className="text-[#0D0D0D]/30">/</span>
+            <span>
+              <kbd className="font-mono-spec px-1.5 py-0.5 bg-[#D07A3A] text-[#0D0D0D] border border-[#0D0D0D] rounded-[2px] text-[10px]">
+                Lăn chuột
+              </kbd>{' '}
+              Zoom
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Main Content (hideable so you can freely run around the 3D arena before match!) */}
-      {!panelCollapsed &&
-        (!inRoom ? (
-          <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 gap-4 my-auto pointer-events-auto animate-pop">
-            {/* Left: Character Picker */}
-            <div className="md:col-span-7 toy-card rounded-3xl p-4 flex flex-col gap-3.5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-2xl font-extrabold flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-amber-500" />
-                  Chọn Thú Của Bạn
-                </h2>
-                <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
-                  Chạm đồ là tự nhặt!
-                </span>
-              </div>
+      {/* RIGHT-DOCKED PLUSHIE BOX ARCHIVE RAIL (Bottom compact drawer on mobile so top ~42% 3D stage stays visible!) */}
+      {!panelCollapsed ? (
+        <aside className="w-full max-w-full md:w-[408px] min-w-0 max-h-[54vh] md:max-h-none md:h-full flex flex-col gap-2 pointer-events-auto animate-archive-rail shrink-0">
+          {!inRoom ? (
+            <>
+              {/* HOME BOX 1: Play Online + Join + Display Name */}
+              <div className="md:pl-5 shrink-0">
+                <div className="ui-surface archive-board flex overflow-hidden">
+                  <div className="flex-1 px-3.5 py-3 space-y-2.5 min-w-0">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="font-display text-[22px] font-extrabold uppercase leading-[1.08] text-[#0D0D0D]">
+                        VÀO SÀN ĐẤU
+                      </h2>
+                      <span className="font-mono-spec text-[11px] font-bold text-[#1E1712]">
+                        2–8 NGƯỜI
+                      </span>
+                    </div>
 
-              <div>
-                <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                  Tên hiển thị
-                </label>
-                <input
-                  value={localName}
-                  onChange={(e) => handleNameChange(e.target.value)}
-                  maxLength={14}
-                  placeholder="Nhập tên của bạn..."
-                  className="mt-1 w-full px-3.5 py-2 rounded-2xl bg-slate-100 border-2 border-[#1f2430] font-extrabold text-base focus:outline-none focus:bg-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                {ANIMALS.map((a) => {
-                  const active = localSpecies === a.id;
-                  return (
+                    {/* Primary CTA */}
                     <button
-                      key={a.id}
-                      onClick={() => handleSpeciesPick(a.id)}
-                      className={`rounded-2xl p-2 text-left border-3 transition-all cursor-pointer ${
-                        active
-                          ? 'bg-amber-100 border-[#1f2430] shadow-[0_4px_0_#1f2430] -translate-y-0.5'
-                          : 'bg-white border-slate-200 hover:border-slate-400'
-                      }`}
+                      onClick={() => onCreateOnline(localName, localSpecies)}
+                      disabled={status === 'connecting'}
+                      className="archive-btn archive-btn-ink w-full py-2 px-3.5 flex items-center justify-between cursor-pointer"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-2xl">{a.emoji}</span>
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border-2 border-[#1f2430]"
-                          style={{ backgroundColor: a.primaryColor }}
+                      <span className="font-display text-xl font-bold uppercase tracking-wide flex items-center gap-2">
+                        <Crown className="w-4 h-4 text-[#D07A3A]" />
+                        Tạo Phòng Online
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+
+                    {/* Hairline divider */}
+                    <div className="border-t border-[#0D0D0D]/30 pt-2 space-y-1.5">
+                      {/* Display Name */}
+                      <div className="flex items-center gap-2">
+                        <label
+                          htmlFor="fb-player-name"
+                          className="text-[11px] font-bold text-[#1E1712] w-16 shrink-0"
+                        >
+                          Tên thú
+                        </label>
+                        <input
+                          id="fb-player-name"
+                          value={localName}
+                          onChange={(e) => handleNameChange(e.target.value)}
+                          maxLength={14}
+                          placeholder="Nhập tên của bạn..."
+                          className="archive-input flex-1 min-w-0 px-2.5 py-1 text-xs font-bold"
                         />
                       </div>
-                      <div className="font-display font-extrabold text-sm mt-1 leading-tight">
-                        {a.name}
+
+                      {/* Room Code / Invite Link */}
+                      <div className="flex items-center gap-2">
+                        <label
+                          htmlFor="fb-room-code"
+                          className="text-[11px] font-bold text-[#1E1712] w-16 shrink-0"
+                        >
+                          Mã phòng
+                        </label>
+                        <div className="flex flex-1 min-w-0 gap-1.5">
+                          <input
+                            id="fb-room-code"
+                            value={joinCode}
+                            onChange={(e) => setJoinCode(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && joinCode.trim() && status !== 'connecting') {
+                                onJoinOnline(joinCode, localName, localSpecies);
+                              }
+                            }}
+                            placeholder="K7M2 hoặc dán link..."
+                            className="archive-input font-mono-spec flex-1 min-w-0 px-2.5 py-1 text-xs font-bold uppercase tracking-wider"
+                          />
+                          <button
+                            onClick={() => onJoinOnline(joinCode, localName, localSpecies)}
+                            disabled={!joinCode.trim() || status === 'connecting'}
+                            className="archive-btn archive-btn-tissue px-3 py-1 text-xs font-extrabold uppercase cursor-pointer shrink-0"
+                          >
+                            {status === 'connecting' ? '...' : 'Vào'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="text-[11px] font-bold text-slate-500 leading-snug">
-                        {a.tagline}
+                    </div>
+
+                    {statusMsg && (
+                      <div
+                        className={`text-xs font-bold px-3 py-1.5 rounded-[2px] border border-[#0D0D0D] ${
+                          status === 'error'
+                            ? 'bg-[#B13A2E] text-[#F6F6F6]'
+                            : 'bg-[#4A6B8A] text-[#F6F6F6]'
+                        }`}
+                      >
+                        {statusMsg}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Right: Play Online / Join / Solo */}
-            <div className="md:col-span-5 toy-card rounded-3xl p-4 flex flex-col justify-between gap-3">
-              <div className="space-y-2.5">
-                <h2 className="font-display text-2xl font-extrabold flex items-center gap-2">
-                  <Users className="w-5 h-5 text-sky-500" />
-                  Vào Chơi Chung
-                </h2>
-
-                <button
-                  onClick={() => onCreateOnline(localName, localSpecies)}
-                  disabled={status === 'connecting'}
-                  className="toy-btn w-full py-3 px-4 rounded-2xl bg-amber-400 text-[#1f2430] font-display text-xl font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Crown className="w-5 h-5" />
-                  Tạo Phòng Online (2–8 người)
-                </button>
-
-                <div className="p-3 rounded-2xl bg-slate-100 border-2 border-slate-300 space-y-2">
-                  <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                    Nhập mã phòng hoặc dán Link Mời
+                    )}
                   </div>
-                  <div className="flex gap-2">
-                    <input
-                      value={joinCode}
-                      onChange={(e) => setJoinCode(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && joinCode.trim() && status !== 'connecting') {
-                          onJoinOnline(joinCode, localName, localSpecies);
-                        }
-                      }}
-                      placeholder="VD: K7M2 hoặc dán link..."
-                      className="flex-1 px-3 py-2 rounded-xl bg-white border-2 border-[#1f2430] font-extrabold text-center tracking-wider focus:outline-none"
-                    />
-                    <button
-                      onClick={() => onJoinOnline(joinCode, localName, localSpecies)}
-                      disabled={!joinCode.trim() || status === 'connecting'}
-                      className="toy-btn px-4 py-2 rounded-xl bg-sky-400 text-[#1f2430] font-extrabold cursor-pointer"
-                    >
-                      {status === 'connecting' ? '...' : 'Vào'}
-                    </button>
+
+                  <div className="swatch-column" aria-hidden="true">
+                    <span className="swatch-chip" style={{ backgroundColor: '#56734D' }} />
+                    <span className="swatch-chip" style={{ backgroundColor: '#4A6B8A' }} />
+                    <span className="swatch-chip" style={{ backgroundColor: '#6B4D8E' }} />
+                    <span className="swatch-chip" style={{ backgroundColor: '#B13A2E' }} />
+                  </div>
+                </div>
+              </div>
+
+              {/* HOME BOX 2: Edge-to-Edge Recessed Collector Plushie Stack */}
+              <div className="flex-1 min-h-0 flex flex-col">
+                <div className="md:pl-5">
+                  <div className="archive-ink px-3 py-1.5 flex items-baseline justify-between rounded-b-none border-b-0">
+                    <h2 className="font-display text-lg font-bold uppercase tracking-wide text-[#F6F6F6] leading-[1.08]">
+                      KỆ THÚ BÔNG
+                    </h2>
+                    <span className="font-mono-spec text-[10px] font-bold text-[#D07A3A]">
+                      06 MẪU • CUỘN CHỌN
+                    </span>
                   </div>
                 </div>
 
+                {/* Recessed dark shelf pocket: prevents hollow ocean gaps & frames the pulled drawer */}
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-visible archive-scroll md:pl-5">
+                  <div className="archive-shelf-stack">
+                    {ANIMALS.map((a) => {
+                      const active = localSpecies === a.id;
+                      const meta = ANIMAL_ARCHIVE_META[a.id];
+                      return (
+                        <div key={a.id} className="archive-shelf-slot">
+                          <button
+                            type="button"
+                            onClick={() => handleSpeciesPick(a.id)}
+                            aria-pressed={active}
+                            className={`ui-surface drawer-box w-full text-left flex overflow-hidden cursor-pointer ${
+                              active ? 'archive-tissue drawer-box-pulled' : 'archive-board'
+                            }`}
+                          >
+                            <div className="box-notch" />
+                            <div className="flex-1 px-3 pt-2.5 pb-2 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-display text-xl font-extrabold uppercase leading-[1.08] text-[#0D0D0D] truncate">
+                                    {a.name}
+                                  </div>
+                                  <div className="text-[11px] font-semibold text-[#261D17] mt-0.5 truncate">
+                                    {a.tagline}
+                                  </div>
+                                </div>
+                                <AnimalSilhouette
+                                  species={a.id}
+                                  className="w-11 h-9 shrink-0 text-[#0D0D0D]"
+                                />
+                              </div>
+
+                              <div className="mt-1.5 pt-1 border-t border-[#0D0D0D]/25 flex items-center justify-between text-[10px] font-mono-spec font-semibold text-[#1E1712]">
+                                <span className="truncate">
+                                  {meta.code} • {meta.colorway}
+                                </span>
+                                <span className="shrink-0 ml-2 font-bold">
+                                  {active ? 'ĐANG CHỌN' : 'CHỌN MẪU'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="swatch-column" aria-hidden="true">
+                              {meta.swatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  className="swatch-chip"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* HOME BOX 3: Solo Bot Quick Launch */}
+              <div className="md:pl-5 shrink-0">
                 <button
                   onClick={() => onStartSolo(localName, localSpecies)}
-                  className="toy-btn w-full py-2.5 px-4 rounded-2xl bg-emerald-400 text-[#1f2430] font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                  className="ui-surface archive-btn archive-btn-ink w-full px-4 py-2.5 flex items-center justify-between cursor-pointer"
                 >
-                  <Bot className="w-5 h-5" />
-                  Chơi Nhanh Với Bot
+                  <span className="font-display text-xl font-bold uppercase tracking-wide flex items-center gap-2">
+                    <Bot className="w-4 h-4 text-[#D07A3A]" />
+                    Chơi Nhanh Với Bot
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
-
-              {statusMsg && (
-                <div
-                  className={`text-xs font-extrabold px-3 py-2 rounded-xl border-2 ${
-                    status === 'error'
-                      ? 'bg-rose-100 border-rose-400 text-rose-800'
-                      : 'bg-sky-100 border-sky-400 text-sky-900'
-                  }`}
-                >
-                  {statusMsg}
-                </div>
-              )}
-
-              <div className="text-[11px] font-bold text-slate-600 bg-amber-50 border border-amber-200 rounded-xl p-2.5 leading-relaxed">
-                <strong className="text-slate-800">Điều khiển kiểu Liên Minh / WASD:</strong>{' '}
-                <kbd className="px-1 bg-white rounded border">Chuột phải</kbd> (nhấp hoặc giữ) hoặc <kbd className="px-1 bg-white rounded border">WASD</kbd> để chạy •{' '}
-                <strong>Chạm đồ/kẹo tự nhặt!</strong> •{' '}
-                <kbd className="px-1 bg-white rounded border">Chuột trái</kbd>/<kbd className="px-1 bg-white rounded border">Q</kbd> Đấm & Ném về hướng chuột •{' '}
-                <kbd className="px-1 bg-white rounded border">Shift</kbd>/<kbd className="px-1 bg-white rounded border">F</kbd> Húc bay / Ôm •{' '}
-                <kbd className="px-1 bg-white rounded border">Space</kbd> Nhảy
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* IN-ROOM LOBBY */
-          <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-4 my-auto pointer-events-auto animate-pop">
-            <div className="lg:col-span-5 toy-card rounded-3xl p-4 flex flex-col gap-3">
-              <div className="flex items-center justify-between bg-slate-900 text-white rounded-2xl p-3 border-2 border-[#1f2430]">
-                <div>
-                  <div className="text-[11px] uppercase font-bold text-amber-300 tracking-wider">
-                    Mã Phòng
-                  </div>
-                  <div className="font-display text-3xl font-extrabold tracking-widest leading-none">
-                    {roomCode}
-                  </div>
-                </div>
-                {roomCode !== 'SOLO' && (
-                  <div className="flex gap-1.5">
-                    <button
-                      onClick={copyCode}
-                      className="toy-btn bg-amber-400 text-[#1f2430] px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                    >
-                      {copied === 'code' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copied === 'code' ? 'Đã chép' : 'Mã'}
-                    </button>
-                    <button
-                      onClick={copyInviteLink}
-                      className="toy-btn bg-sky-400 text-[#1f2430] px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                    >
-                      {copied === 'link' ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-                      {copied === 'link' ? 'Đã chép!' : 'Link Mời'}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                    Người chơi ({players.length}/8)
-                  </span>
-                  {isTeamMap && me && (
-                    <div className="flex items-center gap-1 text-xs font-extrabold">
-                      <span className="text-slate-500">Phe:</span>
-                      <button
-                        onClick={() => onUpdateProfile({ team: 'red' })}
-                        className={`px-2 py-0.5 rounded-lg border-2 cursor-pointer ${
-                          me.team === 'red'
-                            ? 'bg-red-500 text-white border-[#1f2430]'
-                            : 'bg-red-100 text-red-700 border-red-300'
-                        }`}
-                      >
-                        ĐỎ
-                      </button>
-                      <button
-                        onClick={() => onUpdateProfile({ team: 'blue' })}
-                        className={`px-2 py-0.5 rounded-lg border-2 cursor-pointer ${
-                          me.team === 'blue'
-                            ? 'bg-blue-500 text-white border-[#1f2430]'
-                            : 'bg-blue-100 text-blue-700 border-blue-300'
-                        }`}
-                      >
-                        XANH
-                      </button>
+            </>
+          ) : (
+            /* IN-ROOM LOBBY RAIL */
+            <>
+              {/* ROOM BOX 1: Room Code Header (un-notched) */}
+              <div className="md:pl-5 shrink-0">
+                <div className="ui-surface archive-ink px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="font-display text-base font-bold uppercase tracking-wider text-[#D07A3A] leading-[1.08]">
+                        Mã Phòng Trận Đấu
+                      </h2>
+                      <div className="font-mono-spec text-2xl md:text-3xl font-bold tracking-[0.18em] text-[#F6F6F6] leading-none mt-1">
+                        {roomCode}
+                      </div>
                     </div>
-                  )}
+                    {roomCode !== 'SOLO' && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={copyCode}
+                          className="archive-btn archive-btn-board px-2.5 py-1.5 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          {copied === 'code' ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          {copied === 'code' ? 'Đã chép' : 'Mã'}
+                        </button>
+                        <button
+                          onClick={copyInviteLink}
+                          className="archive-btn archive-btn-tissue px-2.5 py-1.5 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          {copied === 'link' ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Link2 className="w-3.5 h-3.5" />
+                          )}
+                          {copied === 'link' ? 'Đã chép' : 'Link Mời'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
+              </div>
 
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {players.map((p) => {
-                    const a = ANIMALS.find((x) => x.id === p.species) ?? ANIMALS[0];
-                    return (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-white border-2 border-slate-200"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">{a.emoji}</span>
-                          <div>
-                            <div className="font-extrabold text-sm flex items-center gap-1.5">
-                              {p.name}
-                              {p.id === localId && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 text-amber-900">
-                                  BẠN
-                                </span>
-                              )}
-                              {p.isHost && <Crown className="w-3.5 h-3.5 text-amber-500" />}
-                            </div>
-                          </div>
+              {/* ROOM MIDDLE SCROLLABLE STACK: Roster + Edge-to-Edge Arena Boxes */}
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-visible archive-scroll md:pl-5 space-y-2">
+                {/* Roster Tissue Slip (un-notched) */}
+                <div className="ui-surface archive-tissue px-3.5 py-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-xl font-extrabold uppercase leading-[1.08] text-[#0D0D0D]">
+                      DANH SÁCH THÚ ({players.length}/8)
+                    </h3>
+                    {isTeamMap && me && (
+                      <div className="flex items-center gap-1 text-[11px] font-bold">
+                        <button
+                          onClick={() => onUpdateProfile({ team: 'red' })}
+                          className={`px-2 py-0.5 rounded-[2px] border border-[#0D0D0D] cursor-pointer ${
+                            me.team === 'red'
+                              ? 'bg-[#B13A2E] text-[#F6F6F6]'
+                              : 'bg-[#F6F6F6] text-[#0D0D0D]'
+                          }`}
+                        >
+                          ĐỎ
+                        </button>
+                        <button
+                          onClick={() => onUpdateProfile({ team: 'blue' })}
+                          className={`px-2 py-0.5 rounded-[2px] border border-[#0D0D0D] cursor-pointer ${
+                            me.team === 'blue'
+                              ? 'bg-[#4A6B8A] text-[#F6F6F6]'
+                              : 'bg-[#F6F6F6] text-[#0D0D0D]'
+                          }`}
+                        >
+                          XANH
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Player List */}
+                  <div className="divide-y divide-[#0D0D0D]/15 border-t border-b border-[#0D0D0D]/25 max-h-28 overflow-y-auto archive-scroll">
+                    {players.map((p) => (
+                      <div key={p.id} className="flex items-center justify-between py-1.5 gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <AnimalSilhouette
+                            species={p.species}
+                            className="w-7 h-6 shrink-0 text-[#0D0D0D]"
+                          />
+                          <span className="font-bold text-xs text-[#0D0D0D] truncate">
+                            {p.name}
+                          </span>
+                          {p.id === localId && (
+                            <span className="font-mono-spec text-[10px] font-bold px-1.5 py-0.5 bg-[#D07A3A] text-[#0D0D0D] border border-[#0D0D0D] rounded-[2px]">
+                              BẠN
+                            </span>
+                          )}
+                          {p.isHost && (
+                            <Crown className="w-3.5 h-3.5 text-[#B56226] shrink-0" />
+                          )}
                         </div>
                         {isTeamMap && (
                           <span
-                            className={`text-[11px] font-extrabold px-2 py-0.5 rounded-lg text-white ${
-                              p.team === 'blue' ? 'bg-blue-500' : 'bg-red-500'
+                            className={`font-mono-spec text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] text-[#F6F6F6] ${
+                              p.team === 'blue' ? 'bg-[#4A6B8A]' : 'bg-[#B13A2E]'
                             }`}
                           >
                             {p.team === 'blue' ? 'XANH' : 'ĐỎ'}
                           </span>
                         )}
                       </div>
-                    );
-                  })}
-                  {settings.botCount > 0 && (
-                    <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-50 border-2 border-dashed border-emerald-300 text-emerald-800 text-xs font-extrabold">
-                      <span className="flex items-center gap-1.5">
-                        <Bot className="w-4 h-4" /> + {settings.botCount} Bot AI
+                    ))}
+                    {settings.botCount > 0 && (
+                      <div className="flex items-center justify-between py-1.5 text-xs font-bold text-[#261D17]">
+                        <span className="flex items-center gap-1.5">
+                          <Bot className="w-3.5 h-3.5" /> + {settings.botCount} Bot AI
+                        </span>
+                        <span className="font-mono-spec text-[11px]">
+                          TỔNG {Math.min(8, players.length + settings.botCount)}/8
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quick Species Switcher */}
+                  <div className="grid grid-cols-6 gap-1">
+                    {ANIMALS.map((a) => {
+                      const picked = activeSpecies === a.id;
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => handleSpeciesPick(a.id)}
+                          title={a.name}
+                          aria-label={a.name}
+                          className={`py-1 rounded-[2px] border border-[#0D0D0D] flex items-center justify-center cursor-pointer transition-colors ${
+                            picked
+                              ? 'bg-[#0D0D0D] text-[#F6F6F6]'
+                              : 'bg-[#D07A3A]/35 text-[#0D0D0D] hover:bg-[#D07A3A]/70'
+                          }`}
+                        >
+                          <AnimalSilhouette species={a.id} className="w-7 h-5" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Arena Box Stack (Edge-to-Edge Recessed Shelf) */}
+                <div>
+                  <div className="archive-ink px-3 py-1.5 flex items-baseline justify-between rounded-b-none border-b-0">
+                    <h3 className="font-display text-lg font-bold uppercase tracking-wide text-[#F6F6F6] leading-[1.08]">
+                      CHỌN ĐẤU TRƯỜNG
+                    </h3>
+                    {!isHost && (
+                      <span className="font-mono-spec text-[10px] font-bold text-[#D07A3A]">
+                        CHỦ PHÒNG CHỌN
                       </span>
-                      <span>Tổng: {Math.min(8, players.length + settings.botCount)} thú</span>
-                    </div>
-                  )}
-                </div>
-              </div>
+                    )}
+                  </div>
 
-              <div>
-                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-1">
-                  Đổi nhân vật nhanh
-                </div>
-                <div className="grid grid-cols-6 gap-1.5">
-                  {ANIMALS.map((a) => (
-                    <button
-                      key={a.id}
-                      onClick={() => handleSpeciesPick(a.id)}
-                      title={a.name}
-                      className={`py-1.5 rounded-xl text-xl border-2 cursor-pointer transition-transform ${
-                        (me?.species ?? localSpecies) === a.id
-                          ? 'bg-amber-200 border-[#1f2430] scale-105'
-                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {a.emoji}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-7 toy-card rounded-3xl p-4 flex flex-col justify-between gap-3">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h2 className="font-display text-2xl font-extrabold flex items-center gap-2">
-                    <Gamepad2 className="w-5 h-5 text-indigo-500" />
-                    Chọn Đấu Trường (Sân Rộng)
-                  </h2>
-                  {!isHost && (
-                    <span className="text-xs font-extrabold text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full">
-                      Chủ phòng đang chọn map...
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {MAPS.map((m) => {
-                    const active = settings.mapId === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        disabled={!isHost}
-                        onClick={() => onUpdateSettings({ mapId: m.id as MapId })}
-                        className={`text-left p-2.5 rounded-2xl border-3 transition-all ${
-                          active
-                            ? 'bg-amber-50 border-[#1f2430] shadow-[0_4px_0_#1f2430]'
-                            : 'bg-white border-slate-200 hover:border-slate-400'
-                        } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-90'}`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-display font-extrabold text-base leading-tight">
-                            {m.name}
-                          </span>
-                          <span
-                            className="text-[10px] font-extrabold px-2 py-0.5 rounded-full text-white shrink-0"
-                            style={{ backgroundColor: m.badgeColor }}
+                  <div className="archive-shelf-stack">
+                    {MAPS.map((m) => {
+                      const active = settings.mapId === m.id;
+                      const swatches = MAP_SWATCHES[m.id];
+                      return (
+                        <div key={m.id} className="archive-shelf-slot">
+                          <button
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() => onUpdateSettings({ mapId: m.id as MapId })}
+                            className={`ui-surface drawer-box w-full text-left flex overflow-hidden ${
+                              active ? 'archive-tissue drawer-box-pulled' : 'archive-board'
+                            } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-95'}`}
                           >
-                            {m.mode === 'last_stand' ? 'ĐỘC LẬP' : 'CHIA TEAM'}
-                          </span>
-                        </div>
-                        <p className="text-xs font-bold text-slate-600 mt-1 leading-snug">
-                          {m.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
+                            <div className="box-notch" />
+                            <div className="flex-1 px-3 pt-2.5 pb-2 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-display text-lg font-extrabold uppercase leading-[1.08] text-[#0D0D0D]">
+                                  {m.name}
+                                </span>
+                                <span
+                                  className={`font-mono-spec text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] text-[#F6F6F6] shrink-0 ${
+                                    m.mode === 'last_stand' ? 'bg-[#0D0D0D]' : 'bg-[#4A6B8A]'
+                                  }`}
+                                >
+                                  {m.mode === 'last_stand' ? 'ĐỘC LẬP' : 'TEAM'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] font-semibold text-[#261D17] mt-0.5 leading-snug">
+                                {m.description}
+                              </p>
 
-                <div className="mt-2 p-2.5 rounded-2xl bg-indigo-50 border-2 border-indigo-200 flex items-start gap-2 text-xs font-bold text-indigo-900">
-                  <Shield className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-extrabold">Mẹo: </span>
-                    {selectedMap.tacticalTip}
+                              {active && (
+                                <div className="mt-1.5 pt-1.5 border-t border-[#0D0D0D]/25 flex items-start gap-1.5 text-[11px] font-semibold text-[#0D0D0D]">
+                                  <Shield className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#56734D]" />
+                                  <span>{m.tacticalTip}</span>
+                                </div>
+                              )}
+
+                              <div className="mt-1 flex items-center justify-between font-mono-spec text-[10px] font-semibold text-[#1E1712]">
+                                <span>{MAP_CODES[m.id]}</span>
+                                <span className="font-bold">
+                                  {active ? 'ĐÃ CHỌN' : m.modeLabel}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="swatch-column" aria-hidden="true">
+                              {swatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  className="swatch-chip"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t-2 border-slate-200">
-                <div className="flex items-center gap-3">
+              {/* ROOM PINNED BOTTOM: Match Settings Slip (always visible without scrolling!) + Launch CTA */}
+              <div className="shrink-0 md:pl-5 space-y-2">
+                <div className="ui-surface archive-board px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-extrabold text-slate-600">Bot:</span>
+                    <span className="text-[11px] font-extrabold uppercase text-[#0D0D0D]">
+                      Bot AI:
+                    </span>
                     {[0, 1, 2, 3, 4, 5].map((n) => (
                       <button
                         key={n}
+                        type="button"
                         disabled={!isHost}
                         onClick={() => onUpdateSettings({ botCount: n })}
-                        className={`w-7 h-7 rounded-lg text-xs font-extrabold border-2 ${
+                        className={`font-mono-spec w-6 h-6 rounded-[2px] text-xs font-bold border border-[#0D0D0D] ${
                           settings.botCount === n
-                            ? 'bg-emerald-400 border-[#1f2430] text-[#1f2430]'
-                            : 'bg-white border-slate-300 text-slate-600'
+                            ? 'bg-[#0D0D0D] text-[#F6F6F6]'
+                            : 'bg-[#F6F6F6] text-[#0D0D0D]'
                         } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
                       >
                         {n}
@@ -508,17 +698,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </div>
 
                   {selectedMap.mode === 'last_stand' && (
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs font-extrabold text-slate-600">Vòng:</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-extrabold uppercase text-[#0D0D0D]">
+                        Vòng:
+                      </span>
                       {[1, 2, 3].map((w) => (
                         <button
                           key={w}
+                          type="button"
                           disabled={!isHost}
                           onClick={() => onUpdateSettings({ targetWins: w })}
-                          className={`w-7 h-7 rounded-lg text-xs font-extrabold border-2 ${
+                          className={`font-mono-spec w-6 h-6 rounded-[2px] text-xs font-bold border border-[#0D0D0D] ${
                             settings.targetWins === w
-                              ? 'bg-amber-400 border-[#1f2430] text-[#1f2430]'
-                              : 'bg-white border-slate-300 text-slate-600'
+                              ? 'bg-[#0D0D0D] text-[#F6F6F6]'
+                              : 'bg-[#F6F6F6] text-[#0D0D0D]'
                           } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
                         >
                           {w}
@@ -532,37 +725,37 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <button
                     onClick={onStartMatch}
                     disabled={players.length + settings.botCount < 2}
-                    className="toy-btn px-7 py-3 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-400 text-[#1f2430] font-display text-xl font-extrabold flex items-center gap-2 cursor-pointer"
+                    className="ui-surface archive-btn archive-btn-ink w-full px-5 py-2.5 flex items-center justify-between cursor-pointer"
                   >
-                    <Play className="w-5 h-5 fill-current" />
-                    BẮT ĐẦU CHIẾN!
+                    <span className="font-display text-2xl font-extrabold uppercase tracking-wide flex items-center gap-2">
+                      <Play className="w-5 h-5 fill-current text-[#D07A3A]" />
+                      BẮT ĐẦU CHIẾN!
+                    </span>
+                    <ArrowRight className="w-5 h-5" />
                   </button>
                 ) : (
-                  <div className="px-4 py-2.5 rounded-2xl bg-slate-200 font-extrabold text-sm text-slate-700">
-                    ⏳ Đang chờ chủ phòng bấm Bắt đầu...
+                  <div className="ui-surface archive-tissue w-full px-4 py-2.5 text-center text-xs font-bold text-[#0D0D0D]">
+                    Đang chờ chủ phòng bấm Bắt đầu...
                   </div>
                 )}
               </div>
-            </div>
-          </div>
-        ))}
-
-      {/* Bottom warm-up tip */}
-      <div className="flex items-center gap-3 pointer-events-auto">
-        {panelCollapsed && inRoom && isHost && (
+            </>
+          )}
+        </aside>
+      ) : (
+        /* COLLAPSED PULL-TAB ON RIGHT EDGE */
+        <div className="flex items-center justify-end pointer-events-auto">
           <button
-            onClick={onStartMatch}
-            disabled={players.length + settings.botCount < 2}
-            className="toy-btn px-6 py-2.5 rounded-2xl bg-amber-400 text-[#1f2430] font-display text-lg font-extrabold flex items-center gap-2 cursor-pointer"
+            onClick={() => setPanelCollapsed(false)}
+            className="ui-surface archive-board px-3 py-4 flex flex-col items-center gap-2 cursor-pointer hover:-translate-x-1 transition-transform"
           >
-            <Play className="w-5 h-5 fill-current" />
-            BẮT ĐẦU CHIẾN!
+            <ChevronLeft className="w-4 h-4 text-[#0D0D0D]" />
+            <span className="font-display text-base font-extrabold uppercase tracking-wider text-[#0D0D0D] [writing-mode:vertical-rl]">
+              {inRoom ? `PHÒNG ${roomCode}` : 'MỞ TỦ HỘP'}
+            </span>
           </button>
-        )}
-        <div className="text-xs font-extrabold text-white/95 text-stroke-sm pointer-events-none">
-          🖱️ Click/Giữ Chuột phải (như Liên Minh) hoặc WASD để chạy • Chuột trái Đấm/Ném theo hướng chuột • Shift Húc/Ôm • Space Nhảy • Chạm đồ tự nhặt!
         </div>
-      </div>
+      )}
     </div>
   );
 };
