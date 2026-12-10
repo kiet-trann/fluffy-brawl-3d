@@ -9,7 +9,7 @@ import {
   TeamId,
 } from './types';
 
-const PEER_PREFIX = 'fluffy-brawl-v1-';
+const PEER_PREFIX = 'fluffy-brawl-v2-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PEER_CONFIG = {
   debug: 0,
@@ -18,6 +18,7 @@ const PEER_CONFIG = {
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
       { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
     ],
   },
 };
@@ -28,6 +29,14 @@ export function generateRoomCode(): string {
     out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
   }
   return out;
+}
+
+export function extractRoomCode(raw: string): string {
+  const trimmed = raw.trim();
+  // Support pasting full invite URL like https://.../?room=K7M2
+  const match = trimmed.match(/[?&]room=([A-Za-z0-9]{3,8})/i);
+  if (match) return match[1].toUpperCase();
+  return trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 }
 
 export interface NetworkCallbacks {
@@ -46,7 +55,13 @@ export class NetworkManager {
   private peer: Peer | null = null;
   private hostConn: DataConnection | null = null;
   private guestConns = new Map<string, DataConnection>();
+  private handshakedPeers = new Set<string>();
   private callbacks: NetworkCallbacks;
+
+  private connectTimer: number | null = null;
+  private helloRetryTimer: number | null = null;
+  private reconnectTimer: number | null = null;
+  private isIntentionalDisconnect = false;
 
   private lobbyPlayers: LobbyPlayer[] = [];
   private settings: RoomSettings = {
@@ -65,6 +80,21 @@ export class NetworkManager {
 
   public getSettings(): RoomSettings {
     return this.settings;
+  }
+
+  private clearTimers() {
+    if (this.connectTimer !== null) {
+      window.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+    if (this.helloRetryTimer !== null) {
+      window.clearInterval(this.helloRetryTimer);
+      this.helloRetryTimer = null;
+    }
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
   }
 
   public startLocalSolo(name: string, species: AnimalSpecies) {
@@ -88,8 +118,9 @@ export class NetworkManager {
     this.emitLobby();
   }
 
-  public createOnlineRoom(name: string, species: AnimalSpecies) {
+  public createOnlineRoom(name: string, species: AnimalSpecies, retryCount = 0) {
     this.disconnect();
+    this.isIntentionalDisconnect = false;
     this.role = 'host';
     const code = generateRoomCode();
     this.roomCode = code;
@@ -98,7 +129,21 @@ export class NetworkManager {
     const peer = new Peer(`${PEER_PREFIX}${code}`, PEER_CONFIG);
     this.peer = peer;
 
+    this.connectTimer = window.setTimeout(() => {
+      if (this.peer === peer && !peer.open) {
+        this.disconnect();
+        this.callbacks.onStatus(
+          'error',
+          'Không kết nối được máy chủ tạo phòng. Kiểm tra mạng rồi thử lại!'
+        );
+      }
+    }, 12000);
+
     peer.on('open', (id) => {
+      if (this.connectTimer !== null) {
+        window.clearTimeout(this.connectTimer);
+        this.connectTimer = null;
+      }
       this.localId = id;
       this.lobbyPlayers = [
         {
@@ -112,82 +157,155 @@ export class NetworkManager {
           wins: 0,
         },
       ];
-      this.callbacks.onStatus('connected', `Phòng ${code} đã sẵn sàng!`);
+      this.callbacks.onStatus('connected', `Phòng ${code} đã mở! Gửi mã hoặc Link Mời cho bạn bè.`);
       this.emitLobby();
     });
 
+    // Auto-reconnect signaling socket if idle server drops it, so new friends can ALWAYS join!
+    peer.on('disconnected', () => {
+      if (this.isIntentionalDisconnect || this.peer !== peer || peer.destroyed) return;
+      this.reconnectTimer = window.setTimeout(() => {
+        if (!this.isIntentionalDisconnect && this.peer === peer && !peer.destroyed) {
+          try {
+            peer.reconnect();
+          } catch {
+            // ignore
+          }
+        }
+      }, 1500);
+    });
+
     peer.on('connection', (conn) => {
+      // Register IMMEDIATELY before 'open' so early 'hello' packets are NEVER missed!
+      this.guestConns.set(conn.peer, conn);
+
       conn.on('open', () => {
-        if (this.lobbyPlayers.length >= 8) {
-          conn.send({ type: 'kick', reason: 'Phòng đã đầy (tối đa 8 người)!' } as NetMessage);
-          conn.close();
+        if (this.lobbyPlayers.length >= 8 && !this.lobbyPlayers.some((p) => p.id === conn.peer)) {
+          this.safeSend(conn, { type: 'kick', reason: 'Phòng đã đầy (tối đa 8 người)!' });
+          window.setTimeout(() => conn.close(), 150);
           return;
         }
-        this.guestConns.set(conn.peer, conn);
+        // If hello already arrived before open, send current lobby state right away
+        if (this.handshakedPeers.has(conn.peer)) {
+          this.sendLobbyTo(conn);
+        }
       });
 
       conn.on('data', (raw) => {
         const msg = raw as NetMessage;
-        this.handleHostReceive(conn.peer, msg);
+        this.handleHostReceive(conn, msg);
       });
 
-      conn.on('close', () => {
+      const handleDrop = () => {
+        if (this.guestConns.get(conn.peer) !== conn) return;
         this.guestConns.delete(conn.peer);
-        this.lobbyPlayers = this.lobbyPlayers.filter((p) => p.id !== conn.peer);
-        this.callbacks.onPeerLeft?.(conn.peer);
-        this.emitLobby();
-      });
+        this.handshakedPeers.delete(conn.peer);
+        const existed = this.lobbyPlayers.some((p) => p.id === conn.peer);
+        if (existed) {
+          this.lobbyPlayers = this.lobbyPlayers.filter((p) => p.id !== conn.peer);
+          this.callbacks.onPeerLeft?.(conn.peer);
+          this.emitLobby();
+        }
+      };
+
+      conn.on('close', handleDrop);
+      conn.on('error', handleDrop);
     });
 
     peer.on('error', (err) => {
+      if (this.isIntentionalDisconnect || this.peer !== peer) return;
+      if (err.type === 'unavailable-id' && retryCount < 3) {
+        this.createOnlineRoom(name, species, retryCount + 1);
+        return;
+      }
+      if (err.type === 'network' || err.type === 'server-error') {
+        this.callbacks.onStatus('connecting', 'Mạng chập chờn, đang tự kết nối lại...');
+        return;
+      }
+      this.disconnect();
       this.callbacks.onStatus(
         'error',
-        `Lỗi kết nối P2P (${err.type}). Thử tạo lại phòng hoặc chơi chế độ Solo!`
+        `Lỗi tạo phòng (${err.type}). Thử bấm tạo lại hoặc chơi chế độ Bot!`
       );
     });
   }
 
   public joinOnlineRoom(roomCodeInput: string, name: string, species: AnimalSpecies) {
     this.disconnect();
-    const code = roomCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    this.isIntentionalDisconnect = false;
+    const code = extractRoomCode(roomCodeInput);
     if (code.length < 3) {
-      this.callbacks.onStatus('error', 'Mã phòng không hợp lệ!');
+      this.callbacks.onStatus('error', 'Mã phòng không hợp lệ! Nhập đúng mã 4 ký tự.');
       return;
     }
 
     this.role = 'guest';
     this.roomCode = code;
-    this.callbacks.onStatus('connecting', `Đang vào phòng ${code}...`);
+    this.callbacks.onStatus('connecting', `Đang tìm phòng ${code}...`);
 
     const peer = new Peer(PEER_CONFIG);
     this.peer = peer;
+    let joinedLobby = false;
+
+    const failConnect = (reason: string) => {
+      if (this.peer !== peer) return;
+      this.disconnect();
+      this.callbacks.onStatus('error', reason);
+    };
+
+    this.connectTimer = window.setTimeout(() => {
+      if (!joinedLobby) {
+        failConnect(
+          `Hết thời gian vào phòng "${code}". Kiểm tra mã phòng hoặc thử đổi Wi-Fi / 4G (một số mạng chặn P2P).`
+        );
+      }
+    }, 15000);
 
     peer.on('open', (id) => {
+      if (this.peer !== peer) return;
       this.localId = id;
-      const conn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
+      this.callbacks.onStatus('connecting', `Đã kết nối máy chủ, đang bắt tay với phòng ${code}...`);
+
+      // Use JSON serialization (100% reliable in PeerJS 1.5+, avoids binarypack bugs!)
+      const conn = peer.connect(`${PEER_PREFIX}${code}`, {
+        reliable: true,
+        serialization: 'json',
+      });
       this.hostConn = conn;
 
-      const timeout = window.setTimeout(() => {
-        if (!conn.open) {
-          this.disconnect();
-          this.callbacks.onStatus('error', `Không tìm thấy phòng "${code}". Kiểm tra lại mã phòng!`);
-        }
-      }, 9000);
-
-      conn.on('open', () => {
-        window.clearTimeout(timeout);
-        this.callbacks.onStatus('connected', `Đã vào phòng ${code}!`);
-        const hello: NetMessage = {
+      const sendHello = () => {
+        if (!conn.open) return;
+        this.safeSend(conn, {
           type: 'hello',
           name: name.trim() || 'Người Chơi',
           species,
-        };
-        conn.send(hello);
+        });
+      };
+
+      conn.on('open', () => {
+        this.callbacks.onStatus('connecting', `Đang tải dữ liệu phòng ${code}...`);
+        sendHello();
+        // Retry hello every 1s until Host confirms with lobby_state!
+        this.helloRetryTimer = window.setInterval(() => {
+          if (joinedLobby) {
+            if (this.helloRetryTimer !== null) {
+              window.clearInterval(this.helloRetryTimer);
+              this.helloRetryTimer = null;
+            }
+            return;
+          }
+          sendHello();
+        }, 1000);
       });
 
       conn.on('data', (raw) => {
         const msg = raw as NetMessage;
         if (msg.type === 'lobby_state') {
+          if (!joinedLobby) {
+            joinedLobby = true;
+            this.clearTimers();
+            this.callbacks.onStatus('connected', `Đã vào phòng ${msg.roomCode}!`);
+          }
           this.lobbyPlayers = msg.players;
           this.settings = msg.settings;
           this.roomCode = msg.roomCode;
@@ -195,32 +313,63 @@ export class NetworkManager {
         } else if (msg.type === 'snapshot') {
           this.callbacks.onSnapshot(msg.snapshot);
         } else if (msg.type === 'kick') {
-          this.callbacks.onStatus('error', msg.reason);
-          this.disconnect();
+          failConnect(msg.reason);
         }
       });
 
       conn.on('close', () => {
-        this.disconnect();
-        this.callbacks.onStatus('error', 'Chủ phòng đã ngắt kết nối.');
+        if (!this.isIntentionalDisconnect) {
+          failConnect('Chủ phòng đã đóng phòng hoặc mất kết nối.');
+        }
+      });
+
+      conn.on('error', () => {
+        if (!this.isIntentionalDisconnect) {
+          failConnect(`Lỗi đường truyền tới phòng "${code}".`);
+        }
       });
     });
 
     peer.on('error', (err) => {
-      this.disconnect();
-      this.callbacks.onStatus('error', `Không thể kết nối phòng ${code} (${err.type}).`);
+      if (this.isIntentionalDisconnect || this.peer !== peer) return;
+      if (err.type === 'peer-unavailable') {
+        failConnect(`Không tìm thấy phòng "${code}"! Kiểm tra lại mã hoặc bảo chủ phòng mở lại.`);
+      } else {
+        failConnect(`Không thể vào phòng "${code}" (${err.type}).`);
+      }
     });
   }
 
-  private handleHostReceive(peerId: string, msg: NetMessage) {
+  private safeSend(conn: DataConnection, msg: NetMessage) {
+    if (!conn.open) return;
+    try {
+      conn.send(msg);
+    } catch {
+      // ignore transient channel error
+    }
+  }
+
+  private sendLobbyTo(conn: DataConnection) {
+    this.safeSend(conn, {
+      type: 'lobby_state',
+      players: this.lobbyPlayers.map((p) => ({ ...p })),
+      settings: { ...this.settings },
+      roomCode: this.roomCode,
+    });
+  }
+
+  private handleHostReceive(conn: DataConnection, msg: NetMessage) {
+    const peerId = conn.peer;
     if (msg.type === 'hello') {
+      this.guestConns.set(peerId, conn);
+      this.handshakedPeers.add(peerId);
       const existing = this.lobbyPlayers.find((p) => p.id === peerId);
       if (!existing) {
         const redCount = this.lobbyPlayers.filter((p) => p.team === 'red').length;
         const blueCount = this.lobbyPlayers.filter((p) => p.team === 'blue').length;
         this.lobbyPlayers.push({
           id: peerId,
-          name: msg.name.slice(0, 14),
+          name: (msg.name || 'Người Chơi').slice(0, 14),
           species: msg.species,
           team: redCount <= blueCount ? 'red' : 'blue',
           isBot: false,
@@ -230,6 +379,8 @@ export class NetworkManager {
         });
       }
       this.emitLobby();
+      // Direct confirmation straight to joining peer as well
+      this.sendLobbyTo(conn);
     } else if (msg.type === 'update_profile') {
       const p = this.lobbyPlayers.find((o) => o.id === peerId);
       if (p) {
@@ -260,8 +411,7 @@ export class NetworkManager {
         this.emitLobby();
       }
     } else if (this.role === 'guest' && this.hostConn?.open) {
-      const msg: NetMessage = { type: 'update_profile', ...patch };
-      this.hostConn.send(msg);
+      this.safeSend(this.hostConn, { type: 'update_profile', ...patch });
     }
   }
 
@@ -273,17 +423,32 @@ export class NetworkManager {
 
   public sendInput(input: PlayerInput) {
     if (this.role === 'guest' && this.hostConn?.open) {
-      const msg: NetMessage = { type: 'input', input };
-      this.hostConn.send(msg);
+      // Strip undefined fields cleanly for lean JSON packets
+      const clean: PlayerInput = {
+        moveX: Math.round(input.moveX * 100) / 100,
+        moveZ: Math.round(input.moveZ * 100) / 100,
+        jump: input.jump,
+        punch: input.punch,
+        grab: input.grab,
+        dash: input.dash,
+        specX: input.specX,
+        specZ: input.specZ,
+        specThrow: input.specThrow,
+      };
+      if (input.aimAngle !== undefined) {
+        clean.aimAngle = Math.round(input.aimAngle * 1000) / 1000;
+      }
+      this.safeSend(this.hostConn, { type: 'input', input: clean });
     }
   }
 
   public broadcastSnapshot(snapshot: MatchSnapshot) {
     if (this.role !== 'host') return;
     const msg: NetMessage = { type: 'snapshot', snapshot };
-    for (const conn of this.guestConns.values()) {
-      if (conn.open) {
-        conn.send(msg);
+    for (const [peerId, conn] of this.guestConns) {
+      // Only stream snapshots after peer completed hello handshake!
+      if (conn.open && this.handshakedPeers.has(peerId)) {
+        this.safeSend(conn, msg);
       }
     }
   }
@@ -301,12 +466,14 @@ export class NetworkManager {
         roomCode: this.roomCode,
       };
       for (const conn of this.guestConns.values()) {
-        if (conn.open) conn.send(msg);
+        if (conn.open) this.safeSend(conn, msg);
       }
     }
   }
 
   public disconnect() {
+    this.isIntentionalDisconnect = true;
+    this.clearTimers();
     for (const conn of this.guestConns.values()) {
       try {
         conn.close();
@@ -315,6 +482,7 @@ export class NetworkManager {
       }
     }
     this.guestConns.clear();
+    this.handshakedPeers.clear();
     if (this.hostConn) {
       try {
         this.hostConn.close();

@@ -160,9 +160,10 @@ export default function App() {
       renderer?.setMouseMarker(0, 0, false);
     }
 
-    // Skillshot cursor aim on Left Click or Dash (LoL style!)
+    // Only aim toward mouse cursor when explicitly triggered by a mouse click (LMB / MMB),
+    // NOT when pressing keyboard Shift so Shift ALWAYS dashes straight forward!
     let aimAngle: number | undefined;
-    if ((lat.aimFromClick || lat.dash) && m.hasMoved && renderer && me && me.alive) {
+    if (lat.aimFromClick && m.hasMoved && renderer && me && me.alive) {
       const pt = renderer.screenToWorldFloor(m.clientX, m.clientY);
       if (pt) {
         const dx = pt.x - me.x;
@@ -232,7 +233,24 @@ export default function App() {
           setIsHost(false);
           setLocalId('local-preview');
           engineRef.current.phase = 'lobby';
-          setSnapshot(null);
+          engineRef.current.syncLobbyWarmup(
+            [
+              {
+                id: 'local-preview',
+                name: localStorage.getItem('fb3d_name') || 'Bạn',
+                species: 'corgi',
+                team: 'none',
+                isBot: false,
+                isHost: true,
+                ready: true,
+                wins: 0,
+              },
+            ],
+            'submarine'
+          );
+          const snap = engineRef.current.getSnapshot();
+          snapshotRef.current = snap;
+          setSnapshot(snap);
         }
       },
     });
@@ -302,6 +320,7 @@ export default function App() {
         // Middle Click: Dropkick / Grab toward cursor
         e.preventDefault();
         latchRef.current.dash = true;
+        latchRef.current.aimFromClick = true;
       }
     };
     const onMouseUp = (e: MouseEvent) => {
@@ -377,7 +396,8 @@ export default function App() {
 
         if (role === 'host') {
           netAccum += dt;
-          if (netAccum >= 1 / 22 || prevPhase !== snap.phase) {
+          const sendInterval = snap.phase === 'lobby' ? 1 / 14 : 1 / 20;
+          if (netAccum >= sendInterval || prevPhase !== snap.phase) {
             netAccum = 0;
             net!.broadcastSnapshot(snap);
           }

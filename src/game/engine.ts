@@ -1486,12 +1486,15 @@ export class GameEngine {
         }
       }
 
-      // Dropkick Dash (Shift — aims toward cursor if available, or auto-grabs stunned enemy nearby!)
+      // Dropkick Dash (Shift dashes straight forward in facing / WASD direction!)
       if (justDash && p.stamina >= 22 && p.exhaustedTimer <= 0 && !p.grabbedTargetId) {
         if (!this.tryGrabOpponent(p, body, true)) {
           if (inp.aimAngle !== undefined) {
             p.rotY = inp.aimAngle;
+          } else if (mag > 0.08) {
+            p.rotY = Math.atan2(nx, nz);
           }
+          body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), p.rotY);
           p.stamina = Math.max(0, p.stamina - 32);
           if (p.stamina <= 0) p.exhaustedTimer = 1.3;
           p.dashTimer = 0.28;

@@ -243,22 +243,26 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
                 <div className="p-3 rounded-2xl bg-slate-100 border-2 border-slate-300 space-y-2">
                   <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                    Nhập mã phòng bạn bè
+                    Nhập mã phòng hoặc dán Link Mời
                   </div>
                   <div className="flex gap-2">
                     <input
                       value={joinCode}
-                      onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                      maxLength={6}
-                      placeholder="VD: K7M2"
-                      className="flex-1 px-3 py-2 rounded-xl bg-white border-2 border-[#1f2430] font-extrabold text-center tracking-widest uppercase focus:outline-none"
+                      onChange={(e) => setJoinCode(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && joinCode.trim() && status !== 'connecting') {
+                          onJoinOnline(joinCode, localName, localSpecies);
+                        }
+                      }}
+                      placeholder="VD: K7M2 hoặc dán link..."
+                      className="flex-1 px-3 py-2 rounded-xl bg-white border-2 border-[#1f2430] font-extrabold text-center tracking-wider focus:outline-none"
                     />
                     <button
                       onClick={() => onJoinOnline(joinCode, localName, localSpecies)}
                       disabled={!joinCode.trim() || status === 'connecting'}
                       className="toy-btn px-4 py-2 rounded-xl bg-sky-400 text-[#1f2430] font-extrabold cursor-pointer"
                     >
-                      Vào
+                      {status === 'connecting' ? '...' : 'Vào'}
                     </button>
                   </div>
                 </div>
