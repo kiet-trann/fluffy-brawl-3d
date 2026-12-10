@@ -8,6 +8,7 @@ import {
   AnimalSpecies,
   LobbyPlayer,
   MatchSnapshot,
+  NetStats,
   PlayerInput,
   RoomSettings,
   TeamId,
@@ -44,6 +45,14 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [quality, setQuality] = useState<QualityLevel>('high');
   const [fps, setFps] = useState(60);
+  const [netStats, setNetStats] = useState<NetStats>({
+    transport: 'local',
+    pingMs: 0,
+    sendHz: 0,
+    guestCount: 0,
+  });
+  const lowFpsStreakRef = useRef(0);
+  const autoDowngradedRef = useRef(false);
 
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const snapshotRef = useRef<MatchSnapshot | null>(null);
@@ -224,6 +233,13 @@ export default function App() {
       onPeerLeft: (peerId) => {
         engineRef.current.removeDisconnectedPlayer(peerId);
       },
+      onResyncRequested: () => {
+        if (net.role === 'host') {
+          const snap = engineRef.current.getSnapshot();
+          snapshotRef.current = snap;
+          net.broadcastSnapshot(snap, true);
+        }
+      },
       onStatus: (st, msg) => {
         setStatus(st);
         setStatusMsg(msg || '');
@@ -396,10 +412,11 @@ export default function App() {
 
         if (role === 'host') {
           netAccum += dt;
-          const sendInterval = snap.phase === 'lobby' ? 1 / 14 : 1 / 20;
-          if (netAccum >= sendInterval || prevPhase !== snap.phase) {
+          const sendInterval = net!.getSnapshotInterval(snap.phase);
+          const phaseChanged = prevPhase !== snap.phase;
+          if (netAccum >= sendInterval || phaseChanged) {
             netAccum = 0;
-            net!.broadcastSnapshot(snap);
+            net!.broadcastSnapshot(snap, phaseChanged);
           }
         }
 
@@ -409,19 +426,30 @@ export default function App() {
           setSnapshot(snap);
         }
       } else if (role === 'guest') {
-        netAccum += dt;
-        if (netAccum >= 1 / 25) {
-          netAccum = 0;
-          net!.sendInput(consumeLocalInput());
-        }
+        // Smart delta + 0ms instant action edge flush handled inside NetworkManager.sendInput()
+        net!.sendInput(consumeLocalInput());
       }
 
       renderer.render(snapshotRef.current, myPlayerId, dt, role !== 'guest');
 
       fpsUiAccum += dt;
-      if (fpsUiAccum >= 0.6) {
+      if (fpsUiAccum >= 0.7) {
         fpsUiAccum = 0;
-        setFps(renderer.currentFps);
+        const curFps = renderer.currentFps;
+        setFps(curFps);
+        if (net) setNetStats(net.getNetStats());
+
+        // Auto-protect laptops in crowded 6–8 player brawls if FPS stays < 30 for ~3.5s
+        if (!autoDowngradedRef.current && curFps > 0 && curFps < 30) {
+          lowFpsStreakRef.current += 1;
+          if (lowFpsStreakRef.current >= 5) {
+            autoDowngradedRef.current = true;
+            setQuality('fast');
+            renderer.setQuality('fast');
+          }
+        } else {
+          lowFpsStreakRef.current = 0;
+        }
       }
     };
 
@@ -479,7 +507,7 @@ export default function App() {
     const snap = engineRef.current.getSnapshot();
     snapshotRef.current = snap;
     setSnapshot(snap);
-    net.broadcastSnapshot(snap);
+    net.broadcastSnapshot(snap, true);
   };
 
   const handleReturnLobby = () => {
@@ -490,7 +518,7 @@ export default function App() {
       const lobbySnap = engineRef.current.getSnapshot();
       snapshotRef.current = lobbySnap;
       setSnapshot(lobbySnap);
-      net.broadcastSnapshot(lobbySnap);
+      net.broadcastSnapshot(lobbySnap, true);
     } else {
       handleLeaveRoom();
     }
@@ -580,6 +608,7 @@ export default function App() {
           muted={muted}
           quality={quality}
           fps={fps}
+          netStats={netStats}
           onToggleMute={handleToggleMute}
           onToggleQuality={handleToggleQuality}
           onRestartMatch={handleStartMatch}

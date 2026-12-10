@@ -327,10 +327,21 @@ export interface RoomSettings {
   targetWins: number;
 }
 
+export interface NetStats {
+  transport: 'local' | 'p2p' | 'relay';
+  pingMs: number;
+  sendHz: number;
+  guestCount: number;
+}
+
 export type NetMessage =
   | { type: 'hello'; name: string; species: AnimalSpecies }
   | { type: 'update_profile'; name?: string; species?: AnimalSpecies; team?: TeamId; ready?: boolean }
   | { type: 'lobby_state'; players: LobbyPlayer[]; settings: RoomSettings; roomCode: string }
-  | { type: 'input'; input: PlayerInput }
+  | { type: 'input'; seq?: number; input: PlayerInput }
   | { type: 'snapshot'; snapshot: MatchSnapshot }
+  | { type: 'psnap'; pkt: unknown }
+  | { type: 'resync_req' }
+  | { type: 'ping'; ts: number }
+  | { type: 'pong'; ts: number }
   | { type: 'kick'; reason: string };

@@ -129,7 +129,7 @@ export class MqttRelayClient {
           this.emitError('relay-timeout');
           this.close();
         }
-      }, 6500);
+      }, 8500);
 
       ws.onopen = () => {
         if (this.closed || this.ws !== ws) return;
@@ -257,6 +257,10 @@ export class MqttRelayClient {
     this.opts.onReady();
   }
 
+  public get bufferedAmount(): number {
+    return this.ws?.bufferedAmount ?? 0;
+  }
+
   public publish(topic: string, payload: string, retain = false): boolean {
     if (!this.isReady || this.ws?.readyState !== WebSocket.OPEN) return false;
     try {
@@ -265,6 +269,13 @@ export class MqttRelayClient {
     } catch {
       return false;
     }
+  }
+
+  /** Drops ephemeral frames when TCP/WS send buffer is congested to prevent latency snowballing */
+  public publishIfClear(topic: string, payload: string, maxBufferedBytes = 10240): boolean {
+    if (!this.isReady || this.ws?.readyState !== WebSocket.OPEN) return false;
+    if (this.ws.bufferedAmount > maxBufferedBytes) return false;
+    return this.publish(topic, payload, false);
   }
 
   private clearTimers() {

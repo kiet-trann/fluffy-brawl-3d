@@ -71,6 +71,20 @@ export class GameRenderer {
   private gummyMeshes = new Map<string, THREE.Group>();
   private projMeshes = new Map<string, THREE.Mesh>();
   private ballMesh: THREE.Group | null = null;
+  private lastSnapshotRef: MatchSnapshot | null = null;
+  private timeSinceSnapshot = 0;
+
+  // Shared GPU geometries/materials to avoid GC micro-stutters during 8-player brawls
+  private sharedIceGeo = new THREE.CylinderGeometry(3.08, 2.9, 0.9, 6);
+  private sharedHaloGeo = new THREE.RingGeometry(0.55, 0.72, 18);
+  private sharedHaloMat = new THREE.MeshBasicMaterial({
+    color: '#fde047',
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.75,
+  });
+  private sharedBoltGeo = new THREE.SphereGeometry(0.28, 10, 10);
+  private sharedBombProjGeo = new THREE.SphereGeometry(0.34, 10, 10);
 
   private specReticle: THREE.Group;
   private moveMarker: THREE.Group;
@@ -886,6 +900,14 @@ export class GameRenderer {
       this.buildMap(snapshot.mapId);
     }
 
+    // Track exact elapsed time since latest network snapshot for velocity dead-reckoning on Guests!
+    if (snapshot !== this.lastSnapshotRef) {
+      this.lastSnapshotRef = snapshot;
+      this.timeSinceSnapshot = 0;
+    } else {
+      this.timeSinceSnapshot = Math.min(0.14, this.timeSinceSnapshot + dt);
+    }
+
     this.handleEvents(snapshot.events);
 
     if (this.oceanMesh) this.oceanMesh.position.y = snapshot.waterLevel;
@@ -912,7 +934,7 @@ export class GameRenderer {
         let mesh = this.iceTileMeshes.get(tile.id);
         if (!mesh) {
           mesh = new THREE.Mesh(
-            new THREE.CylinderGeometry(3.08, 2.9, 0.9, 6),
+            this.sharedIceGeo,
             new THREE.MeshPhongMaterial({
               map: iceTex,
               color: '#ffffff',
@@ -947,8 +969,12 @@ export class GameRenderer {
 
     const activePlayerIds = new Set<string>();
     let localPlayer: PlayerState | null = null;
-    // ZERO double-smoothing lag on Host (instant crisp response!), smooth interpolation on online Guests!
-    const posAlpha = isLocalHost ? 1.0 : Math.min(1, dt * 26);
+    // Frame-rate independent exponential smoothing + velocity dead-reckoning on Guests!
+    const posAlpha = isLocalHost ? 1.0 : 1 - Math.exp(-20 * dt);
+    const propAlpha = isLocalHost ? 1.0 : 1 - Math.exp(-18 * dt);
+    const extrap = isLocalHost ? 0 : Math.min(this.timeSinceSnapshot, 0.1);
+    const crowdedOrLowFps =
+      this.quality === 'fast' || this.currentFps < 40 || snapshot.players.length >= 6;
 
     for (const p of snapshot.players) {
       activePlayerIds.add(p.id);
@@ -981,8 +1007,13 @@ export class GameRenderer {
         lp = new THREE.Vector3(p.x, p.y, p.z);
         this.playerLerpPos.set(p.id, lp);
       }
-      this.scratchPos.set(p.x, p.y, p.z);
-      if (posAlpha >= 1 || lp.distanceToSquared(this.scratchPos) > 36) {
+      // Velocity-assisted target removes 15–20Hz micro-stutter on Guests!
+      this.scratchPos.set(
+        p.x + p.vx * extrap,
+        p.y + p.vy * extrap * 0.45,
+        p.z + p.vz * extrap
+      );
+      if (posAlpha >= 1 || lp.distanceToSquared(this.scratchPos) > 25) {
         lp.copy(this.scratchPos);
       } else {
         lp.lerp(this.scratchPos, posAlpha);
@@ -1008,13 +1039,15 @@ export class GameRenderer {
         stride += horizSpeed * dt * (Math.PI / 0.62);
         this.playerStridePhase.set(p.id, stride);
 
-        // Emit subtle footstep dust puffs on brisk steps
-        let dustCd = (this.playerDustTimer.get(p.id) ?? 0) - dt;
-        if (dustCd <= 0 && horizSpeed > 2.8) {
-          dustCd = 0.24;
-          this.spawnBurst(lp.x, 0.08, lp.z, '#f1f5f9', 2, 1.5, 0.48);
+        // Emit subtle footstep dust puffs on brisk steps (auto-skipped when crowded/low FPS)
+        if (!crowdedOrLowFps) {
+          let dustCd = (this.playerDustTimer.get(p.id) ?? 0) - dt;
+          if (dustCd <= 0 && horizSpeed > 2.8) {
+            dustCd = 0.24;
+            this.spawnBurst(lp.x, 0.08, lp.z, '#f1f5f9', 2, 1.5, 0.48);
+          }
+          this.playerDustTimer.set(p.id, dustCd);
         }
-        this.playerDustTimer.set(p.id, dustCd);
       } else {
         stride = 0;
         this.playerStridePhase.set(p.id, 0);
@@ -1131,27 +1164,19 @@ export class GameRenderer {
       }
     }
 
-    // World items
+    // World items (shared ring geometry + smooth Guest interpolation!)
     const seenItems = new Set<string>();
     for (const it of snapshot.items) {
       if (it.holderId) continue;
       seenItems.add(it.id);
       let entry = this.itemMeshes.get(it.id);
+      let isNew = false;
       if (!entry || entry.type !== it.type) {
         if (entry) this.scene.remove(entry.group);
         const group = new THREE.Group();
         group.add(createWeaponMesh(it.type));
-        // Clear golden auto-pickup ring around free weapons!
         if (!it.activeTrap && it.armedTimer <= 0) {
-          const halo = new THREE.Mesh(
-            new THREE.RingGeometry(0.55, 0.72, 18),
-            new THREE.MeshBasicMaterial({
-              color: '#fde047',
-              side: THREE.DoubleSide,
-              transparent: true,
-              opacity: 0.75,
-            })
-          );
+          const halo = new THREE.Mesh(this.sharedHaloGeo, this.sharedHaloMat);
           halo.rotation.x = -Math.PI / 2;
           halo.position.y = -0.32;
           group.add(halo);
@@ -1159,10 +1184,18 @@ export class GameRenderer {
         this.scene.add(group);
         entry = { group, type: it.type };
         this.itemMeshes.set(it.id, entry);
+        isNew = true;
       }
 
-      entry.group.position.set(it.x, it.y, it.z);
-      entry.group.quaternion.set(it.qx, it.qy, it.qz, it.qw);
+      this.scratchPos.set(it.x, it.y, it.z);
+      this.scratchQuat.set(it.qx, it.qy, it.qz, it.qw);
+      if (isNew || propAlpha >= 1 || entry.group.position.distanceToSquared(this.scratchPos) > 25) {
+        entry.group.position.copy(this.scratchPos);
+        entry.group.quaternion.copy(this.scratchQuat);
+      } else {
+        entry.group.position.lerp(this.scratchPos, propAlpha);
+        entry.group.quaternion.slerp(this.scratchQuat, propAlpha);
+      }
 
       if (it.armedTimer > 0) {
         const pulse = 1 + Math.sin(this.animTime * (24 - Math.min(18, it.armedTimer * 5))) * 0.24;
@@ -1178,18 +1211,27 @@ export class GameRenderer {
       }
     }
 
-    // Gummies
+    // Gummies (smooth Guest interpolation)
     const seenGummies = new Set<string>();
     for (const gm of snapshot.gummies) {
       seenGummies.add(gm.id);
       let mesh = this.gummyMeshes.get(gm.id);
+      let isNew = false;
       if (!mesh) {
         mesh = this.createGummyMesh(gm.isGiant);
         this.scene.add(mesh);
         this.gummyMeshes.set(gm.id, mesh);
+        isNew = true;
       }
-      mesh.position.set(gm.x, gm.y, gm.z);
-      mesh.quaternion.set(gm.qx, gm.qy, gm.qz, gm.qw);
+      this.scratchPos.set(gm.x, gm.y, gm.z);
+      this.scratchQuat.set(gm.qx, gm.qy, gm.qz, gm.qw);
+      if (isNew || propAlpha >= 1 || mesh.position.distanceToSquared(this.scratchPos) > 25) {
+        mesh.position.copy(this.scratchPos);
+        mesh.quaternion.copy(this.scratchQuat);
+      } else {
+        mesh.position.lerp(this.scratchPos, propAlpha);
+        mesh.quaternion.slerp(this.scratchQuat, propAlpha);
+      }
     }
     for (const [id, mesh] of this.gummyMeshes) {
       if (!seenGummies.has(id)) {
@@ -1198,40 +1240,64 @@ export class GameRenderer {
       }
     }
 
-    // Ball
+    // Ball (velocity dead-reckoning + smooth interpolation on Guests!)
     if (snapshot.ball) {
+      let isNewBall = false;
       if (!this.ballMesh) {
         this.ballMesh = this.createBallMesh();
         this.scene.add(this.ballMesh);
+        isNewBall = true;
       }
       this.ballMesh.visible = true;
-      this.ballMesh.position.set(snapshot.ball.x, snapshot.ball.y, snapshot.ball.z);
-      this.ballMesh.quaternion.set(
+      this.scratchPos.set(
+        snapshot.ball.x + snapshot.ball.vx * extrap,
+        snapshot.ball.y + snapshot.ball.vy * extrap * 0.5,
+        snapshot.ball.z + snapshot.ball.vz * extrap
+      );
+      this.scratchQuat.set(
         snapshot.ball.qx,
         snapshot.ball.qy,
         snapshot.ball.qz,
         snapshot.ball.qw
       );
+      if (isNewBall || propAlpha >= 1 || this.ballMesh.position.distanceToSquared(this.scratchPos) > 36) {
+        this.ballMesh.position.copy(this.scratchPos);
+        this.ballMesh.quaternion.copy(this.scratchQuat);
+      } else {
+        this.ballMesh.position.lerp(this.scratchPos, propAlpha);
+        this.ballMesh.quaternion.slerp(this.scratchQuat, propAlpha);
+      }
     } else if (this.ballMesh) {
       this.ballMesh.visible = false;
     }
 
-    // Projectiles
+    // Projectiles (shared geometry + velocity dead-reckoning on Guests!)
     const seenProj = new Set<string>();
     for (const pr of snapshot.projectiles) {
       seenProj.add(pr.id);
       let mesh = this.projMeshes.get(pr.id);
+      let isNew = false;
       if (!mesh) {
         const color =
           pr.kind === 'freeze_bolt' ? '#38bdf8' : pr.kind === 'spec_bomb' ? '#ef4444' : '#facc15';
         mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(pr.kind === 'freeze_bolt' ? 0.28 : 0.34, 10, 10),
+          pr.kind === 'freeze_bolt' ? this.sharedBoltGeo : this.sharedBombProjGeo,
           this.getParticleMat(color)
         );
         this.scene.add(mesh);
         this.projMeshes.set(pr.id, mesh);
+        isNew = true;
       }
-      mesh.position.set(pr.x, pr.y, pr.z);
+      this.scratchPos.set(
+        pr.x + pr.vx * extrap,
+        pr.y + pr.vy * extrap,
+        pr.z + pr.vz * extrap
+      );
+      if (isNew || propAlpha >= 1) {
+        mesh.position.copy(this.scratchPos);
+      } else {
+        mesh.position.lerp(this.scratchPos, propAlpha);
+      }
     }
     for (const [id, mesh] of this.projMeshes) {
       if (!seenProj.has(id)) {

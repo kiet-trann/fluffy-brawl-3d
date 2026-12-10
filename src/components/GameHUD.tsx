@@ -11,8 +11,9 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  Wifi,
 } from 'lucide-react';
-import { MatchSnapshot, WeaponType } from '../game/types';
+import { MatchSnapshot, NetStats, WeaponType } from '../game/types';
 import { QualityLevel } from '../game/renderer';
 import { ANIMAL_ARCHIVE_META, AnimalSilhouette, WeaponGlyph } from './AnimalIcons';
 
@@ -31,6 +32,7 @@ interface GameHUDProps {
   muted: boolean;
   quality: QualityLevel;
   fps: number;
+  netStats: NetStats;
   onToggleMute: () => void;
   onToggleQuality: () => void;
   onRestartMatch: () => void;
@@ -44,6 +46,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   muted,
   quality,
   fps,
+  netStats,
   onToggleMute,
   onToggleQuality,
   onRestartMatch,
@@ -92,6 +95,33 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {quality === 'fast' ? 'MƯỢT' : 'CAO'} • {fps} FPS
             </span>
           </button>
+
+          {netStats.transport !== 'local' && (
+            <div
+              className="ui-surface archive-tissue px-2.5 py-1.5 flex items-center gap-1.5 font-mono-spec text-[11px] font-bold"
+              title={
+                netStats.transport === 'p2p'
+                  ? 'Kết nối P2P trực tiếp'
+                  : 'Kết nối qua WSS Relay chống lag/tường lửa'
+              }
+            >
+              <Wifi
+                className="w-3.5 h-3.5"
+                style={{
+                  color:
+                    netStats.pingMs > 220
+                      ? '#B13A2E'
+                      : netStats.pingMs > 120
+                        ? '#B56226'
+                        : '#56734D',
+                }}
+              />
+              <span>
+                {netStats.transport === 'p2p' ? 'P2P' : 'RELAY'}
+                {netStats.pingMs > 0 ? ` ${netStats.pingMs}MS` : ` ${netStats.sendHz}HZ`}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Center: Scoreboard Tissue Slip (un-notched, dead-center!) */}
