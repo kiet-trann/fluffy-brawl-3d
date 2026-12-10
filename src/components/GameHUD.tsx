@@ -554,6 +554,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <span className="text-[#F6F6F6]/30">/</span>
           <span>
             <kbd className="font-mono-spec px-1.5 py-0.5 rounded-[2px] bg-[#F6F6F6]/15 text-[#F6F6F6]">
+              E / K
+            </kbd>{' '}
+            Kéo (choáng)
+          </span>
+          <span className="text-[#F6F6F6]/30">/</span>
+          <span>
+            <kbd className="font-mono-spec px-1.5 py-0.5 rounded-[2px] bg-[#F6F6F6]/15 text-[#F6F6F6]">
               Space
             </kbd>{' '}
             Nhảy

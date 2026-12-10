@@ -1313,7 +1313,7 @@ export class GameEngine {
         const mashAction = justJump || justPunch || justDash || justGrab;
         const moveMag = Math.hypot(inp.moveX, inp.moveZ);
         if (mashAction) {
-          const gain = p.koTimer > 0 ? 18 : 26;
+          const gain = 22;
           p.struggle = Math.min(100, p.struggle + gain);
           holder.stamina = Math.max(0, holder.stamina - 10);
           body.applyTorque(
@@ -1562,9 +1562,9 @@ export class GameEngine {
         }
       }
 
-      // Dropkick Dash (Shift dashes straight forward in facing / WASD direction!)
+      // Dropkick Dash (Shift dashes straight forward, or grabs if an opponent right next to you is stunned!)
       if (justDash && p.stamina >= 22 && p.exhaustedTimer <= 0 && !p.grabbedTargetId) {
-        if (!this.tryGrabOpponent(p, body, true)) {
+        if (!this.tryGrabOpponent(p, body)) {
           if (inp.aimAngle !== undefined) {
             p.rotY = inp.aimAngle;
           } else if (mag > 0.08) {
@@ -1662,20 +1662,19 @@ export class GameEngine {
     }
   }
 
-  private tryGrabOpponent(p: PlayerState, body: CANNON.Body, onlyStunned = false): boolean {
+  private tryGrabOpponent(p: PlayerState, body: CANNON.Body): boolean {
     let bestVictim: PlayerState | null = null;
-    let bestVD = 2.25;
+    let bestVD = 2.3;
     for (const other of this.players) {
       if (other.id === p.id || !other.alive || other.grabbedById) continue;
       if ((this.grabImmuneTimer.get(other.id) ?? 0) > 0) continue;
       if (this.phase !== 'lobby' && this.mode !== 'last_stand' && other.team === p.team) continue;
+      // Only stunned (KO'd) opponents can be grabbed and carried!
+      if (other.koTimer <= 0) continue;
       const ob = this.playerBodies.get(other.id);
       if (!ob) continue;
       const d = body.position.distanceTo(ob.position);
-      const isVulnerable = other.koTimer > 0 || other.frozenTimer > 0 || other.exhaustedTimer > 0;
-      if (onlyStunned && !isVulnerable) continue;
-      const canGrab = isVulnerable || d < 1.6;
-      if (d < bestVD && canGrab && p.stamina >= 16) {
+      if (d < bestVD && p.stamina >= 16) {
         bestVD = d;
         bestVictim = other;
       }

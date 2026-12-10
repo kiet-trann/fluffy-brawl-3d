@@ -242,6 +242,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <span className="text-[#0D0D0D]/30">/</span>
             <span>
               <kbd className="font-mono-spec px-1.5 py-0.5 bg-[#0D0D0D] text-[#F6F6F6] rounded-[2px] text-[10px]">
+                E / K
+              </kbd>{' '}
+              Kéo (khi choáng)
+            </span>
+            <span className="text-[#0D0D0D]/30">/</span>
+            <span>
+              <kbd className="font-mono-spec px-1.5 py-0.5 bg-[#0D0D0D] text-[#F6F6F6] rounded-[2px] text-[10px]">
                 Space
               </kbd>{' '}
               Nhảy
