@@ -75,7 +75,7 @@ export class GameRenderer {
   private timeSinceSnapshot = 0;
 
   // Shared GPU geometries/materials to avoid GC micro-stutters during 8-player brawls
-  private sharedIceGeo = new THREE.CylinderGeometry(3.08, 2.9, 0.9, 6);
+  private sharedIceGeo = new THREE.CylinderGeometry(3.88, 3.68, 0.9, 6);
   private sharedHaloGeo = new THREE.RingGeometry(0.55, 0.72, 18);
   private sharedHaloMat = new THREE.MeshBasicMaterial({
     color: '#fde047',
@@ -203,7 +203,7 @@ export class GameRenderer {
   private handleWheel = (e: WheelEvent) => {
     e.preventDefault();
     const step = Math.sign(e.deltaY) * 0.09;
-    this.targetZoom = Math.max(0.52, Math.min(1.55, this.targetZoom + step));
+    this.targetZoom = Math.max(0.48, Math.min(1.65, this.targetZoom + step));
   };
 
   // Project PC screen cursor coordinates directly onto the 3D arena floor!
@@ -250,8 +250,8 @@ export class GameRenderer {
     sun.shadow.mapSize.width = 1024;
     sun.shadow.mapSize.height = 1024;
     sun.shadow.camera.near = 6;
-    sun.shadow.camera.far = 85;
-    const d = 26;
+    sun.shadow.camera.far = 105;
+    const d = 34;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
@@ -355,58 +355,58 @@ export class GameRenderer {
       const trimMat = new THREE.MeshPhongMaterial({ color: '#ea580c', shininess: 45 });
       const brassMat = new THREE.MeshPhongMaterial({ color: '#fbbf24', shininess: 110, specular: '#ffffff' });
 
-      // Enlarged Submarine Hull (sits cleanly BELOW the 26 x 13 steel deck!)
-      const subBody = new THREE.Mesh(new THREE.CylinderGeometry(6.4, 6.2, 23.0, 22), hullMat);
+      // Extra-Spacious Submarine Hull (sits cleanly BELOW the 36 x 18 steel deck!)
+      const subBody = new THREE.Mesh(new THREE.CylinderGeometry(8.4, 8.2, 32.0, 24), hullMat);
       subBody.rotation.z = Math.PI / 2;
-      subBody.scale.set(0.45, 1.0, 1.08); // vertical half-height = 6.4 * 0.45 = 2.88
-      subBody.position.set(0, -3.3, 0); // top = -3.3 + 2.88 = -0.42 < 0.0!
+      subBody.scale.set(0.44, 1.0, 1.12); // vertical half-height = 8.4 * 0.44 = 3.70
+      subBody.position.set(0, -4.18, 0); // top = -4.18 + 3.70 = -0.48 < 0.0!
       this.mapGroup.add(subBody);
 
-      [-11.5, 11.5].forEach((x) => {
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(6.3, 16, 14), hullMat);
-        cap.scale.set(0.68, 0.45, 1.08); // top = -3.3 + 2.84 = -0.46
-        cap.position.set(x, -3.3, 0);
+      [-16.0, 16.0].forEach((x) => {
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(8.3, 18, 14), hullMat);
+        cap.scale.set(0.68, 0.44, 1.12);
+        cap.position.set(x, -4.18, 0);
         this.mapGroup.add(cap);
       });
 
       const glassMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
-      [-7.5, -2.5, 2.5, 7.5].forEach((px) => {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.1, 8, 16), brassMat);
-        ring.position.set(px, -1.65, 6.65);
-        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.48, 14), glassMat);
-        glass.position.set(px, -1.65, 6.67);
+      [-12.5, -7.5, -2.5, 2.5, 7.5, 12.5].forEach((px) => {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.11, 8, 16), brassMat);
+        ring.position.set(px, -2.05, 9.25);
+        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.54, 14), glassMat);
+        glass.position.set(px, -2.05, 9.28);
         this.mapGroup.add(ring, glass);
       });
 
       this.propellerGroup = new THREE.Group();
-      this.propellerGroup.position.set(-15.9, -2.5, 0);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.85, 10), brassMat);
+      this.propellerGroup.position.set(-22.1, -3.1, 0);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.95, 10), brassMat);
       hub.rotation.z = Math.PI / 2;
       this.propellerGroup.add(hub);
       for (let i = 0; i < 4; i++) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 0.55), brassMat);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.8, 0.62), brassMat);
         blade.rotation.x = (i * Math.PI) / 2;
-        blade.position.y = Math.cos((i * Math.PI) / 2) * 1.15;
-        blade.position.z = Math.sin((i * Math.PI) / 2) * 1.15;
+        blade.position.y = Math.cos((i * Math.PI) / 2) * 1.4;
+        blade.position.z = Math.sin((i * Math.PI) / 2) * 1.4;
         this.propellerGroup.add(blade);
       }
       this.mapGroup.add(this.propellerGroup);
 
-      // Enlarged Walkable Steel Deck: 26 x 13 (top exactly y = 0.0)
+      // Extra-Spacious Walkable Steel Deck: 36 x 18 (top exactly y = 0.0)
       const deckTex = getSubmarineDeckTexture();
       const deckMat = new THREE.MeshPhongMaterial({ map: deckTex, shininess: 35 });
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(26.0, 0.72, 13.0), deckMat);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(36.0, 0.72, 18.0), deckMat);
       deck.position.set(0, -0.36, 0);
       deck.receiveShadow = true;
       this.mapGroup.add(deck);
 
-      // Matching Deck Railings (corners, wide open middle gap!)
+      // Matching Deck Railings (corners, huge open middle gap!)
       const railMat = new THREE.MeshPhongMaterial({ color: '#e2e8f0', shininess: 70 });
       const railSegments: [number, number, number][] = [
-        [-9.2, -6.36, 6.4],
-        [9.2, -6.36, 6.4],
-        [-9.2, 6.36, 6.4],
-        [9.2, 6.36, 6.4],
+        [-12.8, -8.85, 8.4],
+        [12.8, -8.85, 8.4],
+        [-12.8, 8.85, 8.4],
+        [12.8, 8.85, 8.4],
       ];
       for (const [rx, rz, len] of railSegments) {
         const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, len, 8), railMat);
@@ -423,26 +423,26 @@ export class GameRenderer {
         }
       }
 
-      // Conning tower at (0, 1.5, -4.2)
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 2.15, 3.0, 18), hullMat);
-      tower.position.set(0, 1.5, -4.2);
+      // Conning tower at (0, 1.5, -5.8)
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.25, 3.0, 18), hullMat);
+      tower.position.set(0, 1.5, -5.8);
       tower.castShadow = true;
       tower.receiveShadow = true;
       this.mapGroup.add(tower);
 
-      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.25, 16), darkSteelMat);
-      hatch.position.set(0, 3.05, -4.2);
+      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.48, 0.25, 16), darkSteelMat);
+      hatch.position.set(0, 3.05, -5.8);
       this.mapGroup.add(hatch);
 
       const buoy = new THREE.Mesh(
-        new THREE.TorusGeometry(0.62, 0.18, 10, 18),
+        new THREE.TorusGeometry(0.65, 0.18, 10, 18),
         new THREE.MeshPhongMaterial({ color: '#ef4444', shininess: 40 })
       );
-      buoy.position.set(0, 1.6, -2.18);
+      buoy.position.set(0, 1.6, -3.68);
       this.mapGroup.add(buoy);
 
       this.periscopeGroup = new THREE.Group();
-      this.periscopeGroup.position.set(0, 3.15, -4.2);
+      this.periscopeGroup.position.set(0, 3.15, -5.8);
       const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.85, 10), darkSteelMat);
       pipe.position.y = 0.92;
       const eye = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.38, 0.72), trimMat);
@@ -452,20 +452,20 @@ export class GameRenderer {
       this.periscopeGroup.add(pipe, eye, lens);
       this.mapGroup.add(this.periscopeGroup);
 
-      // Flush steam vent grates at (-6.8, 1.0) & (6.8, 1.0)
-      [-6.8, 6.8].forEach((vx) => {
+      // Flush steam vent grates at (-9.6, 1.4) & (9.6, 1.4)
+      [-9.6, 9.6].forEach((vx) => {
         const vent = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.3, 1.35, 0.05, 16),
+          new THREE.CylinderGeometry(1.45, 1.5, 0.05, 16),
           new THREE.MeshPhongMaterial({ color: '#475569', emissive: '#000000', shininess: 65 })
         );
-        vent.position.set(vx, 0.025, 1.0);
+        vent.position.set(vx, 0.025, 1.4);
         this.steamVentMeshes.push(vent);
         this.mapGroup.add(vent);
       });
     } else if (mapId === 'iceberg') {
       this.setSky('#0284c7', '#7dd3fc', '#f0f9ff', '#e0f2fe');
 
-      const waterGeo = new THREE.PlaneGeometry(180, 180, 44, 44);
+      const waterGeo = new THREE.PlaneGeometry(220, 220, 44, 44);
       waterGeo.rotateX(-Math.PI / 2);
       this.oceanMat = createOceanMaterial('#0284c7', '#0c4a6e');
       this.oceanMesh = new THREE.Mesh(waterGeo, this.oceanMat);
@@ -474,11 +474,11 @@ export class GameRenderer {
 
       const bergMat = new THREE.MeshPhongMaterial({ color: '#f0f9ff', shininess: 55, flatShading: true });
       [
-        [-28, -22, 5.8],
-        [30, -20, 6.5],
-        [-31, 14, 5.0],
-        [28, 18, 5.4],
-        [0, -32, 7.2],
+        [-38, -28, 6.8],
+        [40, -26, 7.5],
+        [-41, 18, 6.0],
+        [38, 22, 6.4],
+        [0, -40, 8.2],
       ].forEach(([bx, bz, s]) => {
         const berg = new THREE.Mesh(new THREE.ConeGeometry(s, s * 1.45, 6), bergMat);
         berg.position.set(bx, s * 0.28 - 2.0, bz);
@@ -487,9 +487,9 @@ export class GameRenderer {
     } else if (mapId === 'gummy_heist') {
       this.setSky('#ec4899', '#f9a8d4', '#fef3c7', '#fce7f3');
 
-      // Enlarged 34 x 20 Candy Arena
+      // Extra-Spacious 44 x 26 Candy Arena
       const floor = new THREE.Mesh(
-        new THREE.BoxGeometry(34, 1.2, 20),
+        new THREE.BoxGeometry(44, 1.2, 26),
         new THREE.MeshPhongMaterial({ map: getCandyFloorTexture(), shininess: 25 })
       );
       floor.position.y = -0.6;
@@ -497,14 +497,14 @@ export class GameRenderer {
       this.mapGroup.add(floor);
 
       const trim = new THREE.Mesh(
-        new THREE.BoxGeometry(34.8, 0.85, 20.8),
+        new THREE.BoxGeometry(45.0, 0.85, 27.0),
         new THREE.MeshPhongMaterial({ color: '#f472b6', shininess: 40 })
       );
       trim.position.y = -0.95;
       this.mapGroup.add(trim);
 
       const ped = new THREE.Mesh(
-        new THREE.CylinderGeometry(3.4, 3.5, 0.04, 24),
+        new THREE.CylinderGeometry(4.4, 4.5, 0.04, 24),
         new THREE.MeshPhongMaterial({ color: '#fde047', shininess: 75 })
       );
       ped.position.y = 0.02;
@@ -512,11 +512,11 @@ export class GameRenderer {
       this.mapGroup.add(ped);
 
       [
-        { x: -13.5, color: '#ef4444', pad: '#fecaca' },
-        { x: 13.5, color: '#3b82f6', pad: '#bfdbfe' },
+        { x: -17.5, color: '#ef4444', pad: '#fecaca' },
+        { x: 17.5, color: '#3b82f6', pad: '#bfdbfe' },
       ].forEach((v) => {
         const zone = new THREE.Mesh(
-          new THREE.BoxGeometry(6.0, 0.03, 8.6),
+          new THREE.BoxGeometry(7.8, 0.03, 11.0),
           new THREE.MeshPhongMaterial({
             color: v.pad,
             emissive: v.color,
@@ -527,61 +527,61 @@ export class GameRenderer {
         this.mapGroup.add(zone);
 
         const backWall = new THREE.Mesh(
-          new THREE.BoxGeometry(0.45, 2.6, 8.6),
+          new THREE.BoxGeometry(0.45, 2.8, 11.0),
           new THREE.MeshPhongMaterial({ color: v.color, transparent: true, opacity: 0.72, shininess: 60 })
         );
-        backWall.position.set(v.x < 0 ? -16.7 : 16.7, 1.3, 0);
+        backWall.position.set(v.x < 0 ? -21.7 : 21.7, 1.4, 0);
         this.mapGroup.add(backWall);
 
-        [-4.0, 4.0].forEach((pz) => {
+        [-5.2, 5.2].forEach((pz) => {
           const pillar = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.55, 0.55, 2.6, 14),
+            new THREE.CylinderGeometry(0.6, 0.6, 2.8, 14),
             new THREE.MeshPhongMaterial({ color: v.color, shininess: 60 })
           );
-          pillar.position.set(v.x, 1.3, pz);
+          pillar.position.set(v.x, 1.4, pz);
           pillar.castShadow = true;
           const cap = new THREE.Mesh(
-            new THREE.SphereGeometry(0.62, 12, 10),
+            new THREE.SphereGeometry(0.68, 12, 10),
             new THREE.MeshPhongMaterial({ color: '#ffffff', shininess: 80 })
           );
-          cap.position.set(v.x, 2.65, pz);
+          cap.position.set(v.x, 2.85, pz);
           this.mapGroup.add(pillar, cap);
         });
       });
 
       [
-        [0, -6.4],
-        [0, 6.4],
+        [0, -8.2],
+        [0, 8.2],
       ].forEach(([bx, bz]) => {
         const bumper = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.22, 1.35, 1.4, 16),
+          new THREE.CylinderGeometry(1.35, 1.48, 1.5, 16),
           new THREE.MeshPhongMaterial({ color: '#a855f7', shininess: 95, specular: '#f5d0fe' })
         );
-        bumper.position.set(bx, 0.7, bz);
+        bumper.position.set(bx, 0.75, bz);
         bumper.castShadow = true;
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(1.26, 0.14, 8, 20),
+          new THREE.TorusGeometry(1.38, 0.14, 8, 20),
           new THREE.MeshBasicMaterial({ color: '#facc15' })
         );
         ring.rotation.x = Math.PI / 2;
-        ring.position.set(bx, 0.95, bz);
+        ring.position.set(bx, 1.0, bz);
         this.mapGroup.add(bumper, ring);
       });
     } else if (mapId === 'beast_ball') {
       this.setSky('#0284c7', '#38bdf8', '#fef9c3', '#bae6fd');
 
-      // Enlarged 36 x 22 Stadium Pitch
+      // Grand 46 x 28 Stadium Pitch
       const pitch = new THREE.Mesh(
-        new THREE.BoxGeometry(36, 1.0, 22),
+        new THREE.BoxGeometry(46, 1.0, 28),
         new THREE.MeshPhongMaterial({ map: getTurfTexture(), shininess: 18 })
       );
       pitch.position.y = -0.5;
       pitch.receiveShadow = true;
       this.mapGroup.add(pitch);
 
-      [-19.2, 19.2].forEach((gx) => {
+      [-24.4, 24.4].forEach((gx) => {
         const goalFloor = new THREE.Mesh(
-          new THREE.BoxGeometry(2.4, 1.0, 9.2),
+          new THREE.BoxGeometry(2.8, 1.0, 11.2),
           new THREE.MeshLambertMaterial({ color: '#24ad4e' })
         );
         goalFloor.position.set(gx, -0.5, 0);
@@ -590,7 +590,7 @@ export class GameRenderer {
       });
 
       const border = new THREE.Mesh(
-        new THREE.BoxGeometry(37.4, 0.7, 23.4),
+        new THREE.BoxGeometry(47.6, 0.7, 29.6),
         new THREE.MeshLambertMaterial({ color: '#15803d' })
       );
       border.position.y = -0.82;
@@ -602,23 +602,23 @@ export class GameRenderer {
         opacity: 0.45,
         shininess: 80,
       });
-      [-11.2, 11.2].forEach((wz) => {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(36.4, 1.6, 0.35), wallMat);
+      [-14.2, 14.2].forEach((wz) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(46.4, 1.6, 0.35), wallMat);
         wall.position.set(0, 0.8, wz);
         this.mapGroup.add(wall);
       });
 
-      [-18.2, 18.2].forEach((wx) => {
-        [-7.8, 7.8].forEach((wz) => {
-          const ew = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.6, 6.8), wallMat);
+      [-23.2, 23.2].forEach((wx) => {
+        [-9.8, 9.8].forEach((wz) => {
+          const ew = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.6, 8.8), wallMat);
           ew.position.set(wx, 0.8, wz);
           this.mapGroup.add(ew);
         });
       });
 
       [
-        { x: -18.2, dir: -1, color: '#ef4444' },
-        { x: 18.2, dir: 1, color: '#3b82f6' },
+        { x: -23.2, dir: -1, color: '#ef4444' },
+        { x: 23.2, dir: 1, color: '#3b82f6' },
       ].forEach((g) => {
         const postMat = new THREE.MeshPhongMaterial({ color: g.color, shininess: 60 });
         const netMat = new THREE.MeshBasicMaterial({
@@ -627,19 +627,19 @@ export class GameRenderer {
           opacity: 0.25,
           side: THREE.DoubleSide,
         });
-        [-4.4, 4.4].forEach((pz) => {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 3.8, 10), postMat);
-          post.position.set(g.x, 1.9, pz);
+        [-5.4, 5.4].forEach((pz) => {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 4.0, 10), postMat);
+          post.position.set(g.x, 2.0, pz);
           post.castShadow = true;
           this.mapGroup.add(post);
         });
-        const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 9.0, 10), postMat);
+        const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 11.0, 10), postMat);
         crossbar.rotation.x = Math.PI / 2;
-        crossbar.position.set(g.x, 3.8, 0);
+        crossbar.position.set(g.x, 4.0, 0);
         this.mapGroup.add(crossbar);
 
-        const netBack = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.7, 8.8), netMat);
-        netBack.position.set(g.x + g.dir * 1.15, 1.85, 0);
+        const netBack = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.9, 10.8), netMat);
+        netBack.position.set(g.x + g.dir * 1.25, 1.95, 0);
         this.mapGroup.add(netBack);
       });
     }
@@ -1336,30 +1336,30 @@ export class GameRenderer {
       pt.mesh.scale.setScalar(pt.scale0 * frac);
     }
 
-    // Spacious camera smoothly tracking the local player across enlarged maps!
+    // Spacious camera smoothly tracking the local player across extra-large maps!
     let focusX = 0;
     let focusZ = 0;
-    let camHeight = 19.5;
-    let camBack = 20.5;
+    let camHeight = 22.5;
+    let camBack = 23.5;
 
     if (snapshot.mapId === 'beast_ball' || snapshot.mapId === 'gummy_heist') {
-      camHeight = 22.5;
-      camBack = 23.5;
+      camHeight = 25.5;
+      camBack = 26.5;
     }
     if (localPlayer && localPlayer.alive) {
-      focusX = localPlayer.x * 0.55;
-      focusZ = localPlayer.z * 0.45;
+      focusX = localPlayer.x * 0.64;
+      focusZ = localPlayer.z * 0.54;
     } else if (snapshot.ball) {
-      focusX = snapshot.ball.x * 0.45;
-      focusZ = snapshot.ball.z * 0.35;
+      focusX = snapshot.ball.x * 0.52;
+      focusZ = snapshot.ball.z * 0.42;
     }
 
     this.scratchTarget.set(focusX, 0.5, focusZ);
     this.camTarget.lerp(this.scratchTarget, Math.min(1, dt * 6));
     this.scratchDesired.set(
-      focusX * 0.85,
+      focusX * 0.88,
       camHeight * this.zoomFactor,
-      focusZ * 0.65 + camBack * this.zoomFactor
+      focusZ * 0.72 + camBack * this.zoomFactor
     );
     this.camPos.lerp(this.scratchDesired, Math.min(1, dt * 5));
 
@@ -1374,15 +1374,15 @@ export class GameRenderer {
 
   private isOverSolidFloor(x: number, z: number, snapshot: MatchSnapshot): boolean {
     if (snapshot.mapId === 'submarine') {
-      return Math.abs(x) <= 13.0 && Math.abs(z) <= 6.5;
+      return Math.abs(x) <= 18.0 && Math.abs(z) <= 9.0;
     }
     if (snapshot.mapId === 'iceberg') {
       return snapshot.iceTiles.some(
-        (t) => t.state !== 'fallen' && Math.hypot(x - t.x, z - t.z) <= 3.08
+        (t) => t.state !== 'fallen' && Math.hypot(x - t.x, z - t.z) <= 3.88
       );
     }
     if (snapshot.mapId === 'gummy_heist') {
-      return Math.abs(x) <= 17.0 && Math.abs(z) <= 10.0;
+      return Math.abs(x) <= 22.0 && Math.abs(z) <= 13.0;
     }
     return true;
   }

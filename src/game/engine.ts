@@ -188,33 +188,33 @@ export class GameEngine {
     this.ballBody = null;
   }
 
-  // Enlarged, roomy 3D Arenas (~1.5x bigger in every direction!)
+  // Extra-spacious 3D Arenas for longer, hilarious 5–8 player brawls!
   private buildMapColliders() {
     if (this.mapId === 'submarine') {
-      // Spacious Submarine Deck: 26 x 13 (top surface at y = 0)
+      // Extra-Spacious Submarine Deck: 36 x 18 (top surface at y = 0)
       const deck = new CANNON.Body({
         mass: 0,
         material: this.groundMat,
-        shape: new CANNON.Box(new CANNON.Vec3(13.0, 0.5, 6.5)),
+        shape: new CANNON.Box(new CANNON.Vec3(18.0, 0.5, 9.0)),
         position: new CANNON.Vec3(0, -0.5, 0),
       });
       this.world.addBody(deck);
 
-      // Conning tower at back-center (0, 1.5, -4.2)
+      // Conning tower at back-center (0, 1.5, -5.8)
       const tower = new CANNON.Body({
         mass: 0,
         material: this.groundMat,
-        shape: new CANNON.Cylinder(1.85, 2.15, 3.0, 14),
-        position: new CANNON.Vec3(0, 1.5, -4.2),
+        shape: new CANNON.Cylinder(1.95, 2.25, 3.0, 14),
+        position: new CANNON.Vec3(0, 1.5, -5.8),
       });
       this.world.addBody(tower);
 
-      // Deck railings along corners with wide open middle gap (x in [-5.8, +5.8])
+      // Deck railings along corners with wide open middle drop zone (x in [-8.6, +8.6])
       const railSegments: [number, number, number, number][] = [
-        [-9.2, -6.36, 3.2, 0.14],
-        [9.2, -6.36, 3.2, 0.14],
-        [-9.2, 6.36, 3.2, 0.14],
-        [9.2, 6.36, 3.2, 0.14],
+        [-12.8, -8.85, 4.2, 0.14],
+        [12.8, -8.85, 4.2, 0.14],
+        [-12.8, 8.85, 4.2, 0.14],
+        [12.8, 8.85, 4.2, 0.14],
       ];
       for (const [rx, rz, hw, hd] of railSegments) {
         const rail = new CANNON.Body({
@@ -226,8 +226,8 @@ export class GameEngine {
         this.world.addBody(rail);
       }
     } else if (this.mapId === 'iceberg') {
-      // Big Hex Tiles (R = 3.1 -> ~25m across!)
-      const hexR = 3.1;
+      // Extra-Big Hex Tiles (R = 3.9 -> ~32m across!)
+      const hexR = 3.9;
       const dx = Math.sqrt(3) * hexR;
       const dz = 1.5 * hexR;
       let tid = 1;
@@ -244,8 +244,8 @@ export class GameEngine {
               mass: 0,
               type: CANNON.Body.KINEMATIC,
               material: this.iceMat,
-              // Slight overlap (R = 3.11) eliminates 3.4cm internal hex seam bumps!
-              shape: new CANNON.Cylinder(3.11, 2.94, 0.9, 6),
+              // Slight overlap (R = 3.91) eliminates internal hex seam bumps!
+              shape: new CANNON.Cylinder(3.91, 3.72, 0.9, 6),
               position: new CANNON.Vec3(x, -0.45, z),
               collisionFilterGroup: GROUP_WORLD,
               collisionFilterMask: GROUP_PLAYER | GROUP_PROP | GROUP_CARRIED,
@@ -257,115 +257,115 @@ export class GameEngine {
         }
       }
     } else if (this.mapId === 'gummy_heist') {
-      // Spacious Candy Arena: 34 x 20
+      // Extra-Spacious Candy Arena: 44 x 26
       const floor = new CANNON.Body({
         mass: 0,
         material: this.groundMat,
-        shape: new CANNON.Box(new CANNON.Vec3(17.0, 0.6, 10.0)),
+        shape: new CANNON.Box(new CANNON.Vec3(22.0, 0.6, 13.0)),
         position: new CANNON.Vec3(0, -0.6, 0),
       });
       this.world.addBody(floor);
 
       // Jelly bumpers
-      for (const bz of [-6.4, 6.4]) {
+      for (const bz of [-8.2, 8.2]) {
         const bumper = new CANNON.Body({
           mass: 0,
           material: this.bumperMat,
-          shape: new CANNON.Cylinder(1.25, 1.35, 1.4, 14),
-          position: new CANNON.Vec3(0, 0.7, bz),
+          shape: new CANNON.Cylinder(1.35, 1.48, 1.5, 14),
+          position: new CANNON.Vec3(0, 0.75, bz),
         });
         this.world.addBody(bumper);
       }
 
-      // Vault pillars & backstop walls at x = +-13.5
-      for (const vx of [-13.5, 13.5]) {
-        for (const pz of [-4.0, 4.0]) {
+      // Vault pillars & backstop walls at x = +-17.5
+      for (const vx of [-17.5, 17.5]) {
+        for (const pz of [-5.2, 5.2]) {
           const pillar = new CANNON.Body({
             mass: 0,
             material: this.groundMat,
-            shape: new CANNON.Cylinder(0.55, 0.55, 2.6, 10),
-            position: new CANNON.Vec3(vx, 1.3, pz),
+            shape: new CANNON.Cylinder(0.6, 0.6, 2.8, 10),
+            position: new CANNON.Vec3(vx, 1.4, pz),
           });
           this.world.addBody(pillar);
         }
-        const backX = vx < 0 ? -16.7 : 16.7;
+        const backX = vx < 0 ? -21.7 : 21.7;
         const backWall = new CANNON.Body({
           mass: 0,
           material: this.groundMat,
-          shape: new CANNON.Box(new CANNON.Vec3(0.3, 1.5, 4.3)),
+          shape: new CANNON.Box(new CANNON.Vec3(0.3, 1.5, 5.5)),
           position: new CANNON.Vec3(backX, 1.5, 0),
         });
         this.world.addBody(backWall);
       }
     } else if (this.mapId === 'beast_ball') {
-      // Big Stadium Pitch: 36 x 22
+      // Grand Stadium Pitch: 46 x 28
       const floor = new CANNON.Body({
         mass: 0,
         material: this.groundMat,
-        shape: new CANNON.Box(new CANNON.Vec3(21.0, 0.5, 12.0)),
+        shape: new CANNON.Box(new CANNON.Vec3(26.5, 0.5, 15.0)),
         position: new CANNON.Vec3(0, -0.5, 0),
       });
       this.world.addBody(floor);
 
-      for (const wz of [-11.2, 11.2]) {
+      for (const wz of [-14.2, 14.2]) {
         const wall = new CANNON.Body({
           mass: 0,
           material: this.groundMat,
-          shape: new CANNON.Box(new CANNON.Vec3(18.4, 2.4, 0.35)),
+          shape: new CANNON.Box(new CANNON.Vec3(23.4, 2.4, 0.35)),
           position: new CANNON.Vec3(0, 2.4, wz),
         });
         this.world.addBody(wall);
       }
-      // Goal opening z in [-4.4, +4.4]
-      for (const wx of [-18.2, 18.2]) {
-        for (const wz of [-7.8, 7.8]) {
+      // Goal opening z in [-5.4, +5.4]
+      for (const wx of [-23.2, 23.2]) {
+        for (const wz of [-9.8, 9.8]) {
           const ew = new CANNON.Body({
             mass: 0,
             material: this.groundMat,
-            shape: new CANNON.Box(new CANNON.Vec3(0.35, 2.4, 3.4)),
+            shape: new CANNON.Box(new CANNON.Vec3(0.35, 2.4, 4.4)),
             position: new CANNON.Vec3(wx, 2.4, wz),
           });
           this.world.addBody(ew);
         }
-        for (const pz of [-4.4, 4.4]) {
+        for (const pz of [-5.4, 5.4]) {
           const post = new CANNON.Body({
             mass: 0,
             material: this.groundMat,
-            shape: new CANNON.Cylinder(0.25, 0.25, 3.8, 8),
-            position: new CANNON.Vec3(wx, 1.9, pz),
+            shape: new CANNON.Cylinder(0.28, 0.28, 4.0, 8),
+            position: new CANNON.Vec3(wx, 2.0, pz),
           });
           this.world.addBody(post);
         }
         const crossbar = new CANNON.Body({
           mass: 0,
           material: this.groundMat,
-          shape: new CANNON.Box(new CANNON.Vec3(0.26, 0.26, 4.5)),
-          position: new CANNON.Vec3(wx, 3.8, 0),
+          shape: new CANNON.Box(new CANNON.Vec3(0.28, 0.28, 5.5)),
+          position: new CANNON.Vec3(wx, 4.0, 0),
         });
         this.world.addBody(crossbar);
 
-        // Full Goal Net Enclosure (back net, side nets, top net) so players & balls never escape!
+        // Full Goal Net Enclosure (back net, side nets, top net)
         const dir = wx < 0 ? -1 : 1;
         const backNet = new CANNON.Body({
           mass: 0,
           material: this.groundMat,
-          shape: new CANNON.Box(new CANNON.Vec3(0.2, 2.0, 4.6)),
-          position: new CANNON.Vec3(wx + dir * 2.3, 2.0, 0),
+          shape: new CANNON.Box(new CANNON.Vec3(0.2, 2.1, 5.6)),
+          position: new CANNON.Vec3(wx + dir * 2.5, 2.1, 0),
         });
         const topNet = new CANNON.Body({
           mass: 0,
           material: this.groundMat,
-          shape: new CANNON.Box(new CANNON.Vec3(1.25, 0.2, 4.6)),
-          position: new CANNON.Vec3(wx + dir * 1.15, 3.9, 0),
+          shape: new CANNON.Box(new CANNON.Vec3(1.35, 0.2, 5.6)),
+          position: new CANNON.Vec3(wx + dir * 1.25, 4.1, 0),
         });
         this.world.addBody(backNet);
         this.world.addBody(topNet);
-        for (const sz of [-4.5, 4.5]) {
+        for (const sz of [-5.5, 5.5]) {
           const sideNet = new CANNON.Body({
             mass: 0,
             material: this.groundMat,
-            shape: new CANNON.Box(new CANNON.Vec3(1.25, 2.0, 0.2)),
-            position: new CANNON.Vec3(wx + dir * 1.15, 2.0, sz),
+            shape: new CANNON.Box(new CANNON.Vec3(1.35, 2.1, 0.2)),
+            position: new CANNON.Vec3(wx + dir * 1.25, 2.1, sz),
           });
           this.world.addBody(sideNet);
         }
@@ -597,9 +597,9 @@ export class GameEngine {
     this.phase = 'countdown';
     this.countdown = 3.1;
     this.lastCountdownInt = 4;
-    this.timeLeft = this.mode === 'last_stand' ? 75 : 90;
+    this.timeLeft = this.mode === 'last_stand' ? 110 : 135;
     this.waterLevel = this.mapId === 'submarine' ? -2.0 : -2.2;
-    this.steamTimer = 7.5;
+    this.steamTimer = 9.5;
     this.steamVentWarning = false;
     this.steamVentActive = false;
     this.redScore = 0;
@@ -615,8 +615,8 @@ export class GameEngine {
     this.iceTiles = [];
     this.bananaGrace.clear();
     this.prevActionPressed.clear();
-    this.itemSpawnTimer = 3.5;
-    this.iceCrackTimer = 7.0;
+    this.itemSpawnTimer = 3.2;
+    this.iceCrackTimer = 10.0;
     this.events = [];
 
     this.initPhysicsWorld();
@@ -627,12 +627,14 @@ export class GameEngine {
     });
 
     if (this.mapId === 'gummy_heist') {
-      this.spawnGummy(0, -1.8, true);
-      this.spawnGummy(0, 1.8, true);
-      this.spawnGummy(0, -5.0, false);
-      this.spawnGummy(0, 5.0, false);
-      this.spawnGummy(-4.2, 0, false);
-      this.spawnGummy(4.2, 0, false);
+      this.spawnGummy(0, -2.4, true);
+      this.spawnGummy(0, 2.4, true);
+      this.spawnGummy(0, -6.2, false);
+      this.spawnGummy(0, 6.2, false);
+      this.spawnGummy(-5.4, 0, false);
+      this.spawnGummy(5.4, 0, false);
+      this.spawnGummy(-4.5, -4.5, false);
+      this.spawnGummy(4.5, 4.5, false);
       this.spawnGummy(0, 0, false);
     }
 
@@ -640,6 +642,7 @@ export class GameEngine {
       this.resetBall();
     }
 
+    this.spawnRandomWeapon();
     this.spawnRandomWeapon();
     this.spawnRandomWeapon();
     this.spawnRandomWeapon();
@@ -677,18 +680,18 @@ export class GameEngine {
     let sz = 0;
     if (this.mode === 'last_stand') {
       const angle = (idx / Math.max(this.players.length, 1)) * Math.PI * 2;
-      const rad = this.mapId === 'submarine' ? 6.2 : 5.4;
+      const rad = this.mapId === 'submarine' ? 9.2 : 8.2;
       sx = Math.cos(angle) * rad;
-      sz = Math.sin(angle) * (this.mapId === 'submarine' ? 3.2 : rad);
-      if (this.mapId === 'submarine' && Math.hypot(sx, sz + 4.2) < 3.2) {
-        sz = 2.0;
+      sz = Math.sin(angle) * (this.mapId === 'submarine' ? 4.8 : rad);
+      if (this.mapId === 'submarine' && Math.hypot(sx, sz + 5.8) < 3.6) {
+        sz = 2.6;
       }
     } else {
       const teamPlayers = this.players.filter((o) => o.team === p.team);
       const tIdx = Math.max(0, teamPlayers.findIndex((o) => o.id === p.id));
-      const baseX = p.team === 'red' ? -9.5 : 9.5;
+      const baseX = p.team === 'red' ? -12.5 : 12.5;
       sx = baseX;
-      sz = (tIdx - (teamPlayers.length - 1) / 2) * 3.2;
+      sz = (tIdx - (teamPlayers.length - 1) / 2) * 3.6;
     }
 
     p.x = sx;
@@ -815,23 +818,23 @@ export class GameEngine {
   }
 
   private spawnRandomWeapon() {
-    if (this.items.filter((i) => !i.activeTrap && i.armedTimer <= 0).length >= 6) return;
+    if (this.items.filter((i) => !i.activeTrap && i.armedTimer <= 0).length >= 8) return;
     const type = WEAPON_POOL[Math.floor(Math.random() * WEAPON_POOL.length)];
     let x = 0;
     let z = 0;
     if (this.mapId === 'submarine') {
-      x = (Math.random() - 0.5) * 18;
-      z = (Math.random() - 0.5) * 8.5;
-      if (Math.hypot(x, z + 4.2) < 3.4) z = 2.6;
+      x = (Math.random() - 0.5) * 26;
+      z = (Math.random() - 0.5) * 12.5;
+      if (Math.hypot(x, z + 5.8) < 3.8) z = 3.2;
     } else if (this.mapId === 'iceberg') {
       const solid = this.iceTiles.filter((t) => t.state === 'solid');
       if (solid.length === 0) return;
       const pick = solid[Math.floor(Math.random() * solid.length)];
-      x = pick.x + (Math.random() - 0.5) * 1.5;
-      z = pick.z + (Math.random() - 0.5) * 1.5;
+      x = pick.x + (Math.random() - 0.5) * 2.0;
+      z = pick.z + (Math.random() - 0.5) * 2.0;
     } else {
-      x = (Math.random() - 0.5) * 20;
-      z = (Math.random() - 0.5) * 12;
+      x = (Math.random() - 0.5) * 28;
+      z = (Math.random() - 0.5) * 16;
     }
 
     const id = `item_${this.nextId++}`;
@@ -1003,7 +1006,8 @@ export class GameEngine {
           this.ball,
           this.iceTiles,
           this.mapId,
-          this.elapsed
+          this.elapsed,
+          this.steamVentWarning || this.steamVentActive
         );
         this.inputs.set(p.id, botIn);
       }
@@ -1109,31 +1113,31 @@ export class GameEngine {
 
   private updateMapHazards(dt: number) {
     if (this.mapId === 'submarine') {
-      const elapsedRound = 75 - this.timeLeft;
-      if (elapsedRound > 10) {
-        this.waterLevel = Math.min(-0.68, -2.0 + (elapsedRound - 10) * 0.026);
+      const elapsedRound = 110 - this.timeLeft;
+      if (elapsedRound > 18) {
+        this.waterLevel = Math.min(-0.68, -2.0 + (elapsedRound - 18) * 0.016);
       }
 
       this.steamTimer -= dt;
       if (this.steamTimer <= 0) {
         if (!this.steamVentWarning && !this.steamVentActive) {
           this.steamVentWarning = true;
-          this.steamTimer = 2.0;
+          this.steamTimer = 2.3;
         } else if (this.steamVentWarning) {
           this.steamVentWarning = false;
           this.steamVentActive = true;
           this.steamTimer = 1.0;
-          this.emit('steam_burst', -6.8, 0.2, 1.0);
-          this.emit('steam_burst', 6.8, 0.2, 1.0);
+          this.emit('steam_burst', -9.6, 0.2, 1.4);
+          this.emit('steam_burst', 9.6, 0.2, 1.4);
           for (const p of this.players) {
             if (!p.alive) continue;
             const body = this.playerBodies.get(p.id);
             if (!body) continue;
-            for (const vx of [-6.8, 6.8]) {
-              const d = Math.hypot(body.position.x - vx, body.position.z - 1.0);
-              if (d < 2.6) {
+            for (const vx of [-9.6, 9.6]) {
+              const d = Math.hypot(body.position.x - vx, body.position.z - 1.4);
+              if (d < 2.8) {
                 const pushX = (body.position.x - vx) / (d || 1);
-                const pushZ = (body.position.z - 1.0) / (d || 1);
+                const pushZ = (body.position.z - 1.4) / (d || 1);
                 this.setBodyRagdoll(p, body, true, 0.7);
                 body.applyImpulse(
                   new CANNON.Vec3(pushX * 95, 145, pushZ * 95),
@@ -1145,7 +1149,7 @@ export class GameEngine {
           }
         } else {
           this.steamVentActive = false;
-          this.steamTimer = 7.0;
+          this.steamTimer = 8.8;
         }
       }
     } else if (this.mapId === 'iceberg') {
@@ -1164,7 +1168,7 @@ export class GameEngine {
             t.state = 'fallen';
             this.emit('splash', t.x, -1.2, t.z);
           }
-          this.iceCrackTimer = 4.2;
+          this.iceCrackTimer = 6.2;
         } else {
           const solid = this.iceTiles.filter((t) => t.state === 'solid');
           if (solid.length > 3) {
@@ -1177,7 +1181,7 @@ export class GameEngine {
               candidates.splice(pickIdx, 1);
             }
           }
-          this.iceCrackTimer = 2.6;
+          this.iceCrackTimer = 3.0;
         }
       }
     }
@@ -1214,8 +1218,8 @@ export class GameEngine {
         }
       } else {
         p.specCooldown = Math.max(0, p.specCooldown - dt);
-        p.specX = clamp(p.specX + inp.moveX * 14 * dt, -12.5, 12.5);
-        p.specZ = clamp(p.specZ + inp.moveZ * 14 * dt, -8.5, 8.5);
+        p.specX = clamp(p.specX + inp.moveX * 16 * dt, -17.5, 17.5);
+        p.specZ = clamp(p.specZ + inp.moveZ * 16 * dt, -11.5, 11.5);
         if (p.isBot && (inp.specX !== 0 || inp.specZ !== 0)) {
           p.specX = inp.specX;
           p.specZ = inp.specZ;
@@ -1299,16 +1303,16 @@ export class GameEngine {
       const gBody = this.gummyBodies.get(p.grabbedTargetId);
       if (gm && gBody) {
         const inOwnVault =
-          (p.team === 'red' && body.position.x <= -10.8 && Math.abs(body.position.z) <= 4.2) ||
-          (p.team === 'blue' && body.position.x >= 10.8 && Math.abs(body.position.z) <= 4.2);
+          (p.team === 'red' && body.position.x <= -14.2 && Math.abs(body.position.z) <= 5.2) ||
+          (p.team === 'blue' && body.position.x >= 14.2 && Math.abs(body.position.z) <= 5.2);
         if (inOwnVault) {
           p.grabbedTargetId = null;
           gm.holderId = null;
           this.setCarriedCollision(gBody, false, GROUP_PROP);
           gBody.position.set(
-            p.team === 'red' ? -13.5 : 13.5,
+            p.team === 'red' ? -17.5 : 17.5,
             1.1,
-            clamp(body.position.z + (Math.random() - 0.5) * 1.4, -3.0, 3.0)
+            clamp(body.position.z + (Math.random() - 0.5) * 1.6, -3.8, 3.8)
           );
           gBody.velocity.set(0, 0, 0);
           gBody.angularVelocity.set(0, 0, 0);
@@ -2086,15 +2090,15 @@ export class GameEngine {
 
   private projectileHitsObstacle(x: number, y: number, z: number): boolean {
     if (this.mapId === 'submarine') {
-      // Conning tower at (0, -4.2) radius 2.15
-      if (Math.hypot(x, z + 4.2) < 2.2 && y < 3.1) return true;
+      // Conning tower at (0, -5.8) radius 2.25
+      if (Math.hypot(x, z + 5.8) < 2.3 && y < 3.1) return true;
     } else if (this.mapId === 'gummy_heist') {
-      for (const bz of [-6.4, 6.4]) {
-        if (Math.hypot(x, z - bz) < 1.4 && y < 1.6) return true;
+      for (const bz of [-8.2, 8.2]) {
+        if (Math.hypot(x, z - bz) < 1.5 && y < 1.6) return true;
       }
-      if (Math.abs(x) > 16.5 && Math.abs(z) < 4.5 && y < 3.0) return true;
+      if (Math.abs(x) > 21.5 && Math.abs(z) < 5.6 && y < 3.0) return true;
     } else if (this.mapId === 'beast_ball') {
-      if (Math.abs(z) > 11.0 || (Math.abs(x) > 18.0 && Math.abs(z) >= 4.4)) return true;
+      if (Math.abs(z) > 14.0 || (Math.abs(x) > 23.0 && Math.abs(z) >= 5.4)) return true;
     }
     return false;
   }
@@ -2121,12 +2125,12 @@ export class GameEngine {
         gb.angularVelocity.set(0, 0, 0);
       }
 
-      // Enlarged Vault zones: Red [-16.6, -10.5], Blue [10.5, 16.6], z in [-4.5, 4.5]
+      // Enlarged Vault zones: Red [-21.6, -13.8], Blue [13.8, 21.6], z in [-5.6, 5.6]
       const prevTeam = gm.scoredTeam;
-      if (gb.position.x <= -10.5 && gb.position.x >= -16.8 && Math.abs(gb.position.z) <= 4.5) {
+      if (gb.position.x <= -13.8 && gb.position.x >= -21.8 && Math.abs(gb.position.z) <= 5.6) {
         gm.scoredTeam = 'red';
         redTotal += gm.value;
-      } else if (gb.position.x >= 10.5 && gb.position.x <= 16.8 && Math.abs(gb.position.z) <= 4.5) {
+      } else if (gb.position.x >= 13.8 && gb.position.x <= 21.8 && Math.abs(gb.position.z) <= 5.6) {
         gm.scoredTeam = 'blue';
         blueTotal += gm.value;
       } else {
@@ -2153,18 +2157,18 @@ export class GameEngine {
     const b = this.ballBody;
     if (!b || !this.ball) return;
 
-    const inGoalZ = Math.abs(b.position.z) < 4.3 && b.position.y < 3.85;
-    if (b.position.x < -18.2 && inGoalZ) {
+    const inGoalZ = Math.abs(b.position.z) < 5.3 && b.position.y < 3.95;
+    if (b.position.x < -23.2 && inGoalZ) {
       this.blueScore += 1;
-      this.emit('goal', -18, 1.5, 0, 'VÀOOO! ĐỘI XANH', '#3b82f6');
+      this.emit('goal', -23, 1.5, 0, 'VÀOOO! ĐỘI XANH', '#3b82f6');
       this.bannerText = 'VÀOOO!! ĐỘI XANH +1';
       this.bannerSubtext = `${this.redScore} - ${this.blueScore}`;
       this.bannerTimer = 2.0;
       this.resetBall();
       this.players.forEach((p, idx) => this.resetPlayerForSpawn(p, idx));
-    } else if (b.position.x > 18.2 && inGoalZ) {
+    } else if (b.position.x > 23.2 && inGoalZ) {
       this.redScore += 1;
-      this.emit('goal', 18, 1.5, 0, 'VÀOOO! ĐỘI ĐỎ', '#ef4444');
+      this.emit('goal', 23, 1.5, 0, 'VÀOOO! ĐỘI ĐỎ', '#ef4444');
       this.bannerText = 'VÀOOO!! ĐỘI ĐỎ +1';
       this.bannerSubtext = `${this.redScore} - ${this.blueScore}`;
       this.bannerTimer = 2.0;
@@ -2192,7 +2196,7 @@ export class GameEngine {
         }
       }
     } else if (this.mode === 'team_heist') {
-      if (this.redScore >= 65 || this.blueScore >= 65 || this.timeLeft <= 0) {
+      if (this.redScore >= 85 || this.blueScore >= 85 || this.timeLeft <= 0) {
         this.phase = 'round_over';
         this.roundOverTimer = 3.5;
         if (this.redScore > this.blueScore) {
