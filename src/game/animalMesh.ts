@@ -22,9 +22,12 @@ export interface AnimalRig {
   blobShadow: THREE.Mesh;
   weaponMount: THREE.Group;
   barGroup: THREE.Group;
+  hpFill: THREE.Mesh;
+  hpMat: THREE.MeshBasicMaterial;
   staminaFill: THREE.Mesh;
   staminaMat: THREE.MeshBasicMaterial;
   koFill: THREE.Mesh;
+  koMat: THREE.MeshBasicMaterial;
   koBg: THREE.Mesh;
   currentWeapon: WeaponType | null;
   species: AnimalSpecies;
@@ -478,28 +481,41 @@ export function createAnimalRig(species: AnimalSpecies, team: TeamId = 'none'): 
   );
   blobShadow.rotation.x = -Math.PI / 2;
 
-  // Overhead 3D Stamina & KO bars
+  // Overhead 3D HP, Stamina & KO/Struggle bars
   const barGroup = new THREE.Group();
-  barGroup.position.set(0, 1.52, 0);
-  const bgMat = new THREE.MeshBasicMaterial({ color: '#0f172a', transparent: true, opacity: 0.78 });
+  barGroup.position.set(0, 1.56, 0);
+  const bgMat = new THREE.MeshBasicMaterial({ color: '#0f172a', transparent: true, opacity: 0.84 });
 
-  const stamBg = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.14), bgMat);
-  const staminaMat = new THREE.MeshBasicMaterial({ color: '#4ade80' });
-  const stamGeo = new THREE.PlaneGeometry(1.2, 0.085);
+  // Top bar: Health (HP)
+  const hpBg = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 0.16), bgMat);
+  hpBg.position.set(0, 0.12, 0);
+  const hpMat = new THREE.MeshBasicMaterial({ color: '#22c55e' });
+  const hpGeo = new THREE.PlaneGeometry(1.26, 0.105);
+  hpGeo.translate(0.63, 0, 0);
+  const hpFill = new THREE.Mesh(hpGeo, hpMat);
+  hpFill.position.set(-0.63, 0.12, 0.01);
+
+  // Middle bar: Stamina
+  const stamBg = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.1), bgMat);
+  stamBg.position.set(0, -0.02, 0);
+  const staminaMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+  const stamGeo = new THREE.PlaneGeometry(1.2, 0.06);
   stamGeo.translate(0.6, 0, 0);
   const staminaFill = new THREE.Mesh(stamGeo, staminaMat);
-  staminaFill.position.set(-0.6, 0, 0.01);
+  staminaFill.position.set(-0.6, -0.02, 0.01);
 
-  const koBg = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.11), bgMat);
+  // Bottom contextual bar: KO Buildup (rose) OR Struggle Breakout (gold)
+  const koBg = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.12), bgMat);
   koBg.position.set(0, -0.15, 0);
   koBg.visible = false;
-  const koGeo = new THREE.PlaneGeometry(1.0, 0.065);
-  koGeo.translate(0.5, 0, 0);
-  const koFill = new THREE.Mesh(koGeo, new THREE.MeshBasicMaterial({ color: '#f43f5e' }));
-  koFill.position.set(-0.5, -0.15, 0.01);
+  const koMat = new THREE.MeshBasicMaterial({ color: '#f43f5e' });
+  const koGeo = new THREE.PlaneGeometry(1.1, 0.075);
+  koGeo.translate(0.55, 0, 0);
+  const koFill = new THREE.Mesh(koGeo, koMat);
+  koFill.position.set(-0.55, -0.15, 0.01);
   koFill.visible = false;
 
-  barGroup.add(stamBg, staminaFill, koBg, koFill);
+  barGroup.add(hpBg, hpFill, stamBg, staminaFill, koBg, koFill);
   root.add(barGroup);
 
   return {
@@ -522,9 +538,12 @@ export function createAnimalRig(species: AnimalSpecies, team: TeamId = 'none'): 
     blobShadow,
     weaponMount,
     barGroup,
+    hpFill,
+    hpMat,
     staminaFill,
     staminaMat,
     koFill,
+    koMat,
     koBg,
     currentWeapon: null,
     species,

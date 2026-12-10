@@ -134,6 +134,8 @@ export function packSnapshot(snap: MatchSnapshot, seq: number): PackedSnapshot {
         q1(p.specZ),
         p.wins,
         p.kos,
+        Math.round(p.hp),
+        Math.round(p.struggle),
       ];
     }),
   };
@@ -265,6 +267,8 @@ export function unpackSnapshot(pkt: PackedSnapshot): MatchSnapshot {
       avz: (row[18] as number) ?? 0,
       tiltX: 0,
       tiltZ: 0,
+      hp: (row[36] as number) ?? 100,
+      struggle: (row[37] as number) ?? 0,
       stamina: (row[19] as number) ?? 100,
       exhaustedTimer: (row[20] as number) ?? 0,
       koDamage: (row[21] as number) ?? 0,

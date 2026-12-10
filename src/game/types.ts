@@ -173,6 +173,8 @@ export interface PlayerState {
   avz: number;
   tiltX: number;
   tiltZ: number;
+  hp: number; // 0..100, <=0 eliminates player!
+  struggle: number; // 0..100 breakout progress when grabbed
   stamina: number; // 0..100
   exhaustedTimer: number;
   koDamage: number; // 0..100, >=100 triggers KO

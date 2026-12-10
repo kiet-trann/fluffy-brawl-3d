@@ -213,8 +213,41 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         <div aria-hidden="true" />
       </div>
 
+      {/* ACTIVE STRUGGLE / COUNTER-BREAKOUT PROMPT WHEN GRABBED */}
+      {me && me.alive && me.grabbedById && snapshot.phase !== 'match_over' && (
+        <div className="mt-4 mb-auto flex flex-col items-center animate-stamp">
+          <div className="ui-surface archive-ink px-4 py-2.5 w-[320px] max-w-[92vw] space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-display text-lg font-extrabold uppercase tracking-wide text-[#D07A3A] leading-none">
+                BỊ TÓM — PHẢN KHÁNG NGAY!
+              </span>
+              <span className="font-mono-spec text-xs font-bold text-[#F6F6F6]">
+                {Math.round(me.struggle)}%
+              </span>
+            </div>
+            <div className="relative h-3 rounded-[2px] bg-[#261D17] border border-[#F6F6F6]/40 overflow-hidden">
+              <div
+                className="h-full transition-all"
+                style={{ width: `${me.struggle}%`, backgroundColor: '#D07A3A' }}
+              />
+            </div>
+            <div className="text-[11px] font-bold text-[#F6F6F6]">
+              Bấm liên tục{' '}
+              <kbd className="font-mono-spec px-1 py-0.5 rounded-[2px] bg-[#D07A3A] text-[#0D0D0D]">
+                SPACE
+              </kbd>{' '}
+              /{' '}
+              <kbd className="font-mono-spec px-1 py-0.5 rounded-[2px] bg-[#F6F6F6] text-[#0D0D0D]">
+                CHUỘT TRÁI
+              </kbd>{' '}
+              để vùng thoát &amp; phản đòn!
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* UPPER-CENTER COUNTDOWN / ROUND STAMP (Un-notched & positioned clear of center player nametags) */}
-      {snapshot.bannerText && snapshot.phase !== 'match_over' && (
+      {snapshot.bannerText && snapshot.phase !== 'match_over' && !(me && me.alive && me.grabbedById) && (
         <div className="mt-5 mb-auto flex flex-col items-center text-center animate-stamp">
           <div className="inline-flex items-center gap-3 archive-ink px-5 py-2.5">
             <span className="font-display text-4xl md:text-5xl font-extrabold uppercase tracking-wide leading-none text-[#D07A3A]">
@@ -368,7 +401,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       </div>
 
                       <div className="text-[11px] font-semibold text-[#261D17] mt-0.5 flex items-center gap-1.5 truncate">
-                        {me.grabbedTargetId ? (
+                        {me.grabbedById ? (
+                          <span className="truncate font-extrabold text-[#B13A2E]">
+                            Bị kéo đi! Bấm liên tục SPACE / LMB để phản đòn!
+                          </span>
+                        ) : me.grabbedTargetId ? (
                           <>
                             <Hand className="w-3.5 h-3.5 shrink-0 text-[#B56226]" />
                             <span className="truncate">Đang ôm — LMB / Q để ném</span>
@@ -392,24 +429,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     </div>
                   </div>
 
-                  {/* Thickened h-3 Stamina & KO Precision Bars with quarter threshold ticks */}
-                  <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#0D0D0D]/20">
+                  {/* HP (Health) Primary Combat Gauge */}
+                  <div className="pt-2 border-t border-[#0D0D0D]/20 space-y-2">
                     <div>
                       <div className="flex justify-between font-mono-spec text-[10px] font-bold text-[#0D0D0D] mb-1">
-                        <span>THỂ LỰC</span>
-                        <span>{Math.round(me.stamina)}%</span>
+                        <span>MÁU (HP)</span>
+                        <span>{Math.round(me.hp)} / 100</span>
                       </div>
                       <div className="relative h-3 rounded-[2px] bg-[#EAE6DF] border border-[#0D0D0D] overflow-hidden">
                         <div
                           className="h-full transition-all"
                           style={{
-                            width: `${me.stamina}%`,
+                            width: `${me.hp}%`,
                             backgroundColor:
-                              me.exhaustedTimer > 0
-                                ? '#B13A2E'
-                                : me.stamina < 25
-                                  ? '#D07A3A'
-                                  : '#56734D',
+                              me.hp <= 30 ? '#B13A2E' : me.hp <= 60 ? '#D07A3A' : '#56734D',
                           }}
                         />
                         <div className="pointer-events-none absolute inset-0 grid grid-cols-4 divide-x divide-[#0D0D0D]/20">
@@ -421,24 +454,42 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       </div>
                     </div>
 
-                    <div>
-                      <div className="flex justify-between font-mono-spec text-[10px] font-bold text-[#0D0D0D] mb-1">
-                        <span>CHOÁNG KO</span>
-                        <span>{Math.round(me.koDamage)}%</span>
+                    {/* Thickened h-3 Stamina & KO Precision Bars */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <div className="flex justify-between font-mono-spec text-[10px] font-bold text-[#0D0D0D] mb-1">
+                          <span>THỂ LỰC</span>
+                          <span>{Math.round(me.stamina)}%</span>
+                        </div>
+                        <div className="relative h-2.5 rounded-[2px] bg-[#EAE6DF] border border-[#0D0D0D] overflow-hidden">
+                          <div
+                            className="h-full transition-all"
+                            style={{
+                              width: `${me.stamina}%`,
+                              backgroundColor:
+                                me.exhaustedTimer > 0
+                                  ? '#B13A2E'
+                                  : me.stamina < 25
+                                    ? '#D07A3A'
+                                    : '#4A6B8A',
+                            }}
+                          />
+                        </div>
                       </div>
-                      <div className="relative h-3 rounded-[2px] bg-[#EAE6DF] border border-[#0D0D0D] overflow-hidden">
-                        <div
-                          className="h-full transition-all"
-                          style={{
-                            width: `${me.koDamage}%`,
-                            backgroundColor: '#B13A2E',
-                          }}
-                        />
-                        <div className="pointer-events-none absolute inset-0 grid grid-cols-4 divide-x divide-[#0D0D0D]/20">
-                          <span />
-                          <span />
-                          <span />
-                          <span />
+
+                      <div>
+                        <div className="flex justify-between font-mono-spec text-[10px] font-bold text-[#0D0D0D] mb-1">
+                          <span>CHOÁNG KO</span>
+                          <span>{Math.round(me.koDamage)}%</span>
+                        </div>
+                        <div className="relative h-2.5 rounded-[2px] bg-[#EAE6DF] border border-[#0D0D0D] overflow-hidden">
+                          <div
+                            className="h-full transition-all"
+                            style={{
+                              width: `${me.koDamage}%`,
+                              backgroundColor: '#B13A2E',
+                            }}
+                          />
                         </div>
                       </div>
                     </div>

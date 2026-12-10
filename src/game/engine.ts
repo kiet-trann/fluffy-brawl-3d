@@ -95,6 +95,7 @@ export class GameEngine {
     { punch: boolean; grab: boolean; dash: boolean; jump: boolean; specThrow: boolean }
   >();
   private bananaGrace = new Map<string, number>();
+  private grabImmuneTimer = new Map<string, number>();
   private nextId = 1;
   private nextEventId = 1;
   private itemSpawnTimer = 4.5;
@@ -500,6 +501,8 @@ export class GameEngine {
           avz: 0,
           tiltX: 0,
           tiltZ: 0,
+          hp: 100,
+          struggle: 0,
           stamina: 100,
           exhaustedTimer: 0,
           koDamage: 0,
@@ -561,6 +564,8 @@ export class GameEngine {
         avz: 0,
         tiltX: 0,
         tiltZ: 0,
+        hp: 100,
+        struggle: 0,
         stamina: 100,
         exhaustedTimer: 0,
         koDamage: 0,
@@ -614,6 +619,7 @@ export class GameEngine {
     this.ball = null;
     this.iceTiles = [];
     this.bananaGrace.clear();
+    this.grabImmuneTimer.clear();
     this.prevActionPressed.clear();
     this.itemSpawnTimer = 3.2;
     this.iceCrackTimer = 10.0;
@@ -708,6 +714,8 @@ export class GameEngine {
     p.avx = 0;
     p.avy = 0;
     p.avz = 0;
+    p.hp = 100;
+    p.struggle = 0;
     p.stamina = 100;
     p.exhaustedTimer = 0;
     p.koDamage = 0;
@@ -727,6 +735,7 @@ export class GameEngine {
     p.specZ = 0;
     this.playerRagdollTimer.set(p.id, 0);
     this.playerCoyoteTimer.set(p.id, 0);
+    this.grabImmuneTimer.set(p.id, 0);
 
     let body = this.playerBodies.get(p.id);
     if (!body) {
@@ -913,6 +922,7 @@ export class GameEngine {
     }
     this.inputs.delete(playerId);
     this.prevActionPressed.delete(playerId);
+    this.grabImmuneTimer.delete(playerId);
     this.players = this.players.filter((o) => o.id !== playerId);
   }
 
@@ -1143,7 +1153,7 @@ export class GameEngine {
                   new CANNON.Vec3(pushX * 95, 145, pushZ * 95),
                   new CANNON.Vec3(0, -0.3, 0)
                 );
-                this.addKoDamage(p, 42);
+                this.addKoDamage(p, 42, undefined, 18);
               }
             }
           }
@@ -1253,11 +1263,19 @@ export class GameEngine {
     p.exhaustedTimer = Math.max(0, p.exhaustedTimer - dt);
     p.frozenTimer = Math.max(0, p.frozenTimer - dt);
 
+    const immune = Math.max(0, (this.grabImmuneTimer.get(p.id) ?? 0) - dt);
+    this.grabImmuneTimer.set(p.id, immune);
+
+    // Gentle HP regen in Lobby Warmup so players can practice endlessly
+    if (this.phase === 'lobby' && p.hp < 100) {
+      p.hp = Math.min(100, p.hp + dt * 10);
+    }
+
     if (p.koTimer <= 0) {
       p.koDamage = Math.max(0, p.koDamage - dt * 12);
     } else {
       p.koTimer -= dt;
-      if (justJump) p.koTimer -= 0.28;
+      if (justJump || justPunch) p.koTimer -= 0.28;
       if (p.koTimer <= 0) {
         p.koTimer = 0;
         p.koDamage = 0;
@@ -1269,6 +1287,7 @@ export class GameEngine {
       const holderBody = holder ? this.playerBodies.get(holder.id) : null;
       if (!holder || !holderBody || !holder.alive || holder.koTimer > 0 || holder.frozenTimer > 0) {
         p.grabbedById = null;
+        p.struggle = 0;
         this.setCarriedCollision(body, false, GROUP_PLAYER);
       } else {
         this.setCarriedCollision(body, true, GROUP_PLAYER);
@@ -1288,13 +1307,66 @@ export class GameEngine {
             dz * 420 + (holderBody.velocity.z - body.velocity.z) * 34
           )
         );
-        if (justJump) {
-          holder.stamina = Math.max(0, holder.stamina - 15);
-          body.applyTorque(new CANNON.Vec3((Math.random() - 0.5) * 65, 0, (Math.random() - 0.5) * 65));
-          if (holder.stamina <= 0) this.releaseGrab(holder, false);
+
+        // ACTIVE STRUGGLE & COUNTER-BREAKOUT:
+        // Mash Space / LMB / Q / Shift / E or pull against holder with WASD!
+        const mashAction = justJump || justPunch || justDash || justGrab;
+        const moveMag = Math.hypot(inp.moveX, inp.moveZ);
+        if (mashAction) {
+          const gain = p.koTimer > 0 ? 18 : 26;
+          p.struggle = Math.min(100, p.struggle + gain);
+          holder.stamina = Math.max(0, holder.stamina - 10);
+          body.applyTorque(
+            new CANNON.Vec3((Math.random() - 0.5) * 85, 0, (Math.random() - 0.5) * 85)
+          );
+          // Visible struggle recoil on carrier!
+          holderBody.velocity.x *= 0.84;
+          holderBody.velocity.z *= 0.84;
+          this.emit('hit', body.position.x, body.position.y, body.position.z);
+        } else if (moveMag > 0.25) {
+          p.struggle = Math.min(100, p.struggle + dt * 16);
+          // Pull gently against carrier's movement
+          holderBody.applyForce(new CANNON.Vec3(inp.moveX * 85, 0, inp.moveZ * 85));
+        } else {
+          p.struggle = Math.max(0, p.struggle - dt * 9);
+        }
+
+        // COUNTER-BREAKOUT! Burst free, stagger & counter-damage the grabber + gain 1.6s grab immunity!
+        if (p.struggle >= 100 || holder.stamina <= 0) {
+          const isFullBreakout = p.struggle >= 100;
+          holder.grabbedTargetId = null;
+          p.grabbedById = null;
+          p.struggle = 0;
+          p.koTimer = 0;
+          p.koDamage = Math.min(p.koDamage, 30);
+          this.grabImmuneTimer.set(p.id, 1.6);
+          this.setCarriedCollision(body, false, GROUP_PLAYER);
+          this.setBodyRagdoll(p, body, false);
+
+          const awayX = fx;
+          const awayZ = fz;
+          body.position.set(
+            holderBody.position.x + awayX * 1.15,
+            Math.max(holderBody.position.y + 0.55, 1.05),
+            holderBody.position.z + awayZ * 1.15
+          );
+          body.velocity.set(awayX * 5.2, 5.2, awayZ * 5.2);
+
+          if (isFullBreakout) {
+            holder.stamina = Math.max(0, holder.stamina - 28);
+            this.setBodyRagdoll(holder, holderBody, true, 0.7);
+            holderBody.applyImpulse(
+              new CANNON.Vec3(-awayX * 95, 44, -awayZ * 95),
+              new CANNON.Vec3(0, 0.25, 0)
+            );
+            this.addKoDamage(holder, 40, p, 12);
+            this.emit('hit', holderBody.position.x, holderBody.position.y + 0.5, holderBody.position.z);
+          }
         }
         return;
       }
+    } else if (p.struggle > 0) {
+      p.struggle = Math.max(0, p.struggle - dt * 40);
     }
 
     // Carrying Gummy Bear -> Auto-drop & score cleanly into Team Vault!
@@ -1525,7 +1597,7 @@ export class GameEngine {
             new CANNON.Vec3(fx * 115, 58, fz * 115),
             new CANNON.Vec3(0, 0.28, 0)
           );
-          this.addKoDamage(other, 58, p);
+          this.addKoDamage(other, 52, p, 20);
           p.dashTimer = 0;
           body.velocity.scale(0.25, body.velocity);
           this.emit('hit', ob.position.x, ob.position.y, ob.position.z);
@@ -1595,6 +1667,7 @@ export class GameEngine {
     let bestVD = 2.25;
     for (const other of this.players) {
       if (other.id === p.id || !other.alive || other.grabbedById) continue;
+      if ((this.grabImmuneTimer.get(other.id) ?? 0) > 0) continue;
       if (this.phase !== 'lobby' && this.mode !== 'last_stand' && other.team === p.team) continue;
       const ob = this.playerBodies.get(other.id);
       if (!ob) continue;
@@ -1611,6 +1684,7 @@ export class GameEngine {
       if (p.heldWeaponId) this.dropWeapon(p, false);
       p.grabbedTargetId = bestVictim.id;
       bestVictim.grabbedById = p.id;
+      bestVictim.struggle = 0;
       const vb = this.playerBodies.get(bestVictim.id);
       if (vb) this.setBodyRagdoll(bestVictim, vb, true, 0.6);
       if (bestVictim.grabbedTargetId) this.releaseGrab(bestVictim, false);
@@ -1620,6 +1694,46 @@ export class GameEngine {
     return false;
   }
 
+  private eliminatePlayer(
+    p: PlayerState,
+    isLobby: boolean,
+    attacker?: PlayerState,
+    reason: 'fall' | 'hp' = 'hp'
+  ) {
+    if (!p.alive) return;
+    p.alive = false;
+    p.hp = 0;
+    p.struggle = 0;
+    p.respawnTimer = isLobby ? 1.2 : 3.0;
+    if (p.grabbedTargetId) this.releaseGrab(p, false);
+    if (p.grabbedById) {
+      const holder = this.players.find((o) => o.id === p.grabbedById);
+      if (holder && holder.grabbedTargetId === p.id) holder.grabbedTargetId = null;
+      p.grabbedById = null;
+    }
+    if (p.heldWeaponId) this.dropWeapon(p, false);
+    if (attacker && attacker.id !== p.id && this.phase === 'playing') {
+      attacker.kos += 1;
+    }
+
+    const b = this.playerBodies.get(p.id);
+    const ex = b ? b.position.x : p.x;
+    const ey = b ? b.position.y : p.y;
+    const ez = b ? b.position.z : p.z;
+    if (b) {
+      b.collisionResponse = false;
+      b.type = CANNON.Body.KINEMATIC;
+      b.velocity.set(0, 0, 0);
+      b.angularVelocity.set(0, 0, 0);
+      b.position.set(0, -25, 0);
+    }
+    if (reason === 'fall') {
+      this.emit('splash', ex, this.waterLevel, ez);
+    } else {
+      this.emit('ko', ex, ey + 0.6, ez, 'HẾT MÁU!');
+    }
+  }
+
   private postPhysicsPlayerChecks(_dt: number, isLobby: boolean) {
     const deathY = this.mapId === 'submarine' ? Math.max(-2.4, this.waterLevel - 0.5) : -3.0;
     for (const p of this.players) {
@@ -1627,32 +1741,44 @@ export class GameEngine {
       const b = this.playerBodies.get(p.id);
       if (!b) continue;
       if (b.position.y < deathY) {
-        p.alive = false;
-        p.respawnTimer = isLobby ? 1.2 : 2.8;
-        if (p.grabbedTargetId) this.releaseGrab(p, false);
-        if (p.heldWeaponId) this.dropWeapon(p, false);
-        b.collisionResponse = false;
-        b.type = CANNON.Body.KINEMATIC;
-        b.velocity.set(0, 0, 0);
-        b.angularVelocity.set(0, 0, 0);
-        b.position.set(0, -25, 0);
-        this.emit('splash', p.x, this.waterLevel, p.z);
+        this.eliminatePlayer(p, isLobby, undefined, 'fall');
       }
     }
   }
 
-  private addKoDamage(target: PlayerState, amount: number, attacker?: PlayerState) {
-    if (target.koTimer > 0) return;
+  private addKoDamage(
+    target: PlayerState,
+    amount: number,
+    attacker?: PlayerState,
+    hpDamage = 0
+  ) {
+    if (!target.alive) return;
+
+    // 1. Apply real HP damage (0 HP eliminates player immediately in live matches!)
+    if (hpDamage > 0) {
+      if (this.phase === 'playing') {
+        target.hp = Math.max(0, target.hp - hpDamage);
+        if (target.hp <= 0) {
+          this.eliminatePlayer(target, false, attacker, 'hp');
+          return;
+        }
+      } else if (this.phase === 'lobby') {
+        target.hp = Math.max(15, target.hp - hpDamage * 0.5);
+      }
+    }
+
+    // 2. Apply stun / KO buildup (causes temporary ragdoll stun if still alive!)
+    if (target.koTimer > 0 || amount <= 0) return;
     target.koDamage += amount;
     if (target.koDamage >= 100) {
       target.koDamage = 100;
-      target.koTimer = 3.1;
+      target.koTimer = 3.0;
       if (target.grabbedTargetId) this.releaseGrab(target, false);
       if (target.heldWeaponId) this.dropWeapon(target, false);
-      if (attacker && this.phase === 'playing') attacker.kos += 1;
+      if (attacker && attacker.id !== target.id && this.phase === 'playing') attacker.kos += 1;
       const tb = this.playerBodies.get(target.id);
       if (tb) {
-        this.setBodyRagdoll(target, tb, true, 3.1);
+        this.setBodyRagdoll(target, tb, true, 3.0);
         tb.angularVelocity.x += (Math.random() - 0.5) * 7;
         tb.angularVelocity.z += (Math.random() - 0.5) * 7;
       }
@@ -1756,7 +1882,7 @@ export class GameEngine {
             const up = isPan ? 42 : 78;
             this.setBodyRagdoll(other, ob, true, isPan ? 3.1 : 0.75);
             ob.applyImpulse(new CANNON.Vec3(fx * kb, up, fz * kb), new CANNON.Vec3(0, 0.3, 0));
-            this.addKoDamage(other, isPan ? 100 : 65, p);
+            this.addKoDamage(other, isPan ? 100 : 62, p, isPan ? 22 : 26);
             this.emit(isPan ? 'pan_clang' : 'bat_homerun', ob.position.x, ob.position.y, ob.position.z);
             hitSomething = true;
           }
@@ -1791,6 +1917,7 @@ export class GameEngine {
 
     for (const other of this.players) {
       if (other.id === p.id || !other.alive || other.grabbedById) continue;
+      if ((this.grabImmuneTimer.get(other.id) ?? 0) > 0) continue;
       if (this.phase !== 'lobby' && this.mode !== 'last_stand' && other.team === p.team) continue;
       const ob = this.playerBodies.get(other.id);
       if (!ob) continue;
@@ -1802,7 +1929,7 @@ export class GameEngine {
         if (dot > 0.1) {
           this.setBodyRagdoll(other, ob, true, 0.28);
           ob.applyImpulse(new CANNON.Vec3(fx * 95, 34, fz * 95), new CANNON.Vec3(0, 0.22, 0));
-          this.addKoDamage(other, 36, p);
+          this.addKoDamage(other, 34, p, 14);
           this.emit('hit', ob.position.x, ob.position.y, ob.position.z);
         }
       }
@@ -1970,8 +2097,9 @@ export class GameEngine {
           if (Math.hypot(pb.position.x - it.x, pb.position.z - it.z) < 1.05 && pb.position.y < 1.45) {
             this.setBodyRagdoll(p, pb, true, 1.9);
             pb.applyImpulse(new CANNON.Vec3(pb.velocity.x * 7, 115, pb.velocity.z * 7), new CANNON.Vec3(0, -0.45, 0));
-            p.koTimer = 1.9;
-            p.koDamage = 100;
+            const trapOwner = this.players.find((o) => o.id === it.ownerId);
+            this.addKoDamage(p, 100, trapOwner, 8);
+            if (p.alive) p.koTimer = 1.9;
             if (p.grabbedTargetId) this.releaseGrab(p, false);
             this.emit('banana_slip', pb.position.x, pb.position.y, pb.position.z);
             this.removeItem(it.id);
@@ -2002,7 +2130,7 @@ export class GameEngine {
           new CANNON.Vec3(nx * (95 + 100 * strength), 70 + 55 * strength, nz * (95 + 100 * strength)),
           new CANNON.Vec3(0, 0.25, 0)
         );
-        this.addKoDamage(p, 75 + 40 * strength, owner);
+        this.addKoDamage(p, 75 + 40 * strength, owner, Math.round(24 + 18 * strength));
       }
     }
     if (this.ballBody) {
@@ -2033,10 +2161,14 @@ export class GameEngine {
             const pb = this.playerBodies.get(p.id);
             if (!pb) continue;
             if (Math.hypot(pb.position.x - pr.x, pb.position.z - pr.z) < 1.15 && Math.abs(pb.position.y - pr.y) < 1.35) {
-              p.frozenTimer = 3.5;
-              if (p.grabbedTargetId) this.releaseGrab(p, false);
-              this.setBodyRagdoll(p, pb, true, 3.5);
-              pb.applyImpulse(new CANNON.Vec3(pr.vx * 3.0, 20, pr.vz * 3.0));
+              const shooter = this.players.find((o) => o.id === pr.ownerId);
+              this.addKoDamage(p, 0, shooter, 10);
+              if (p.alive) {
+                p.frozenTimer = 3.5;
+                if (p.grabbedTargetId) this.releaseGrab(p, false);
+                this.setBodyRagdoll(p, pb, true, 3.5);
+                pb.applyImpulse(new CANNON.Vec3(pr.vx * 3.0, 20, pr.vz * 3.0));
+              }
               this.emit('freeze', pb.position.x, pb.position.y, pb.position.z);
               hit = true;
               break;
@@ -2264,6 +2396,8 @@ export class GameEngine {
         avx: r2(p.avx),
         avy: r2(p.avy),
         avz: r2(p.avz),
+        hp: Math.round(p.hp),
+        struggle: Math.round(p.struggle),
         stamina: Math.round(p.stamina),
         koDamage: Math.round(p.koDamage),
       })),

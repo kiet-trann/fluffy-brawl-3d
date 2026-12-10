@@ -193,8 +193,20 @@ export function computeBotInput(
     return input;
   }
 
-  // Natural human mash rate to recover from KO / grab
-  if (bot.koTimer > 0 || bot.grabbedById) {
+  // Natural human mash rate to recover from KO or actively struggle free when grabbed!
+  if (bot.grabbedById) {
+    // Pull away toward arena center while mashing at human speed (~3 mashes/sec)
+    const cx = -bot.x;
+    const cz = -bot.z;
+    const cl = Math.hypot(cx, cz) || 1;
+    input.moveX = cx / cl;
+    input.moveZ = cz / cl;
+    input.jump = Math.random() < 0.055;
+    input.punch = !input.jump && Math.random() < 0.04;
+    return input;
+  }
+
+  if (bot.koTimer > 0) {
     input.moveX = 0;
     input.moveZ = 0;
     input.jump = Math.random() < 0.075;
@@ -479,13 +491,13 @@ export function computeBotInput(
     const dirZ = dz / dist;
 
     // Playful footwork:
-    // - If recovering stamina, back off & circle safely
+    // - If recovering stamina OR low HP (< 35), back off & circle cautiously instead of suiciding!
     // - Otherwise blend approach + playful lateral strafe so bots feel human!
     let wantX = dirX;
     let wantZ = dirZ;
-    if (brain.recoveringStamina && dist < 5.5) {
-      wantX = -dirX * 0.7 + -dirZ * brain.strafeSign * 0.65;
-      wantZ = -dirZ * 0.7 + dirX * brain.strafeSign * 0.65;
+    if ((brain.recoveringStamina || bot.hp < 35) && dist < 6.0) {
+      wantX = -dirX * 0.72 + -dirZ * brain.strafeSign * 0.65;
+      wantZ = -dirZ * 0.72 + dirX * brain.strafeSign * 0.65;
     } else if (dist < 4.5) {
       const strafeAmt = brain.personality === 'trickster' ? 0.55 : 0.3;
       wantX = dirX + -dirZ * brain.strafeSign * strafeAmt;

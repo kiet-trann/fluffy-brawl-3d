@@ -1070,17 +1070,28 @@ export class GameRenderer {
       rig.blobShadow.scale.setScalar(shadowScale);
 
       rig.barGroup.quaternion.copy(this.camera.quaternion);
+      const hpRatio = Math.max(0.01, Math.min(1, p.hp / 100));
+      rig.hpFill.scale.x = hpRatio;
+      rig.hpMat.color.set(hpRatio < 0.3 ? '#ef4444' : hpRatio < 0.6 ? '#f59e0b' : '#22c55e');
+
       const stamRatio = Math.max(0.01, Math.min(1, p.stamina / 100));
       rig.staminaFill.scale.x = stamRatio;
       rig.staminaMat.color.set(
-        p.exhaustedTimer > 0 ? '#ef4444' : stamRatio < 0.25 ? '#fb923c' : '#4ade80'
+        p.exhaustedTimer > 0 ? '#ef4444' : stamRatio < 0.25 ? '#fb923c' : '#38bdf8'
       );
 
-      const showKo = p.koDamage > 2 || p.koTimer > 0;
+      const isStruggling = Boolean(p.grabbedById);
+      const showKo = isStruggling || p.koDamage > 2 || p.koTimer > 0;
       rig.koBg.visible = showKo;
       rig.koFill.visible = showKo;
       if (showKo) {
-        rig.koFill.scale.x = p.koTimer > 0 ? 1 : Math.max(0.01, Math.min(1, p.koDamage / 100));
+        if (isStruggling) {
+          rig.koMat.color.set('#facc15');
+          rig.koFill.scale.x = Math.max(0.04, Math.min(1, p.struggle / 100));
+        } else {
+          rig.koMat.color.set('#f43f5e');
+          rig.koFill.scale.x = p.koTimer > 0 ? 1 : Math.max(0.01, Math.min(1, p.koDamage / 100));
+        }
       }
 
       const angSpeed = Math.hypot(p.avx, p.avy, p.avz);
