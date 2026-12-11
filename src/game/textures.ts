@@ -45,11 +45,11 @@ export function getSubmarineDeckTexture(): THREE.CanvasTexture {
   if (hit) return hit;
 
   const [c, ctx] = makeCanvas(512, 256);
-  // Base steel blue-slate gradient
+  // Brighter stylized riveted marine-slate deck (Pixar/Party Animals contrast)
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#475569');
-  grad.addColorStop(0.5, '#3b4a5e');
-  grad.addColorStop(1, '#334155');
+  grad.addColorStop(0, '#52657d');
+  grad.addColorStop(0.5, '#43556b');
+  grad.addColorStop(1, '#39495e');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
@@ -232,10 +232,10 @@ export function getTurfTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-// 100% GPU Stylized Ocean Shader (Animated Waves + Foam + Sun Glints, ZERO CPU COST!)
+// 100% GPU Stylized Pixar-Tropical Ocean Shader (Animated Waves + Caustic Sparkles + Hull Foam)
 export function createOceanMaterial(
   shallowHex = '#22d3ee',
-  deepHex = '#0369a1'
+  deepHex = '#0284c7'
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -243,7 +243,7 @@ export function createOceanMaterial(
       uTime: { value: 0 },
       uShallow: { value: new THREE.Color(shallowHex) },
       uDeep: { value: new THREE.Color(deepHex) },
-      uFoam: { value: new THREE.Color('#e0f7ff') },
+      uFoam: { value: new THREE.Color('#f0fdff') },
     },
     vertexShader: `
       uniform float uTime;
@@ -251,9 +251,9 @@ export function createOceanMaterial(
       varying float vWave;
       void main() {
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        float w1 = sin(worldPos.x * 0.34 + uTime * 1.9) * 0.22;
-        float w2 = cos(worldPos.z * 0.38 - uTime * 1.5) * 0.18;
-        float w3 = sin((worldPos.x + worldPos.z) * 0.22 + uTime * 2.4) * 0.12;
+        float w1 = sin(worldPos.x * 0.32 + uTime * 1.8) * 0.24;
+        float w2 = cos(worldPos.z * 0.36 - uTime * 1.4) * 0.19;
+        float w3 = sin((worldPos.x + worldPos.z) * 0.2 + uTime * 2.3) * 0.12;
         float wave = w1 + w2 + w3;
         worldPos.y += wave;
         vWave = wave;
@@ -269,16 +269,20 @@ export function createOceanMaterial(
       varying vec2 vWorldXZ;
       varying float vWave;
       void main() {
-        float dist = length(vWorldXZ) / 48.0;
-        vec3 col = mix(uShallow, uDeep, clamp(dist * 0.9 + 0.15 - vWave * 0.5, 0.0, 1.0));
-        // Stylized sunlit water caustic bands
-        float glint = sin(vWorldXZ.x * 1.4 + uTime * 2.2) * cos(vWorldXZ.y * 1.3 - uTime * 1.8);
-        float crest = smoothstep(0.28, 0.45, vWave + glint * 0.14);
-        col = mix(col, uFoam, crest * 0.65);
-        // Subtle foam ring around arena center
-        float ring = smoothstep(0.45, 0.0, abs(length(vWorldXZ * vec2(0.55, 1.0)) - 5.2 - sin(uTime * 2.0) * 0.25));
-        col = mix(col, uFoam, ring * 0.32);
-        gl_FragColor = vec4(col, 0.93);
+        float dist = length(vWorldXZ) / 56.0;
+        vec3 col = mix(uShallow, uDeep, clamp(dist * 0.85 + 0.08 - vWave * 0.45, 0.0, 1.0));
+        // Sunlit tropical caustic lattice + diamond glints
+        float c1 = sin(vWorldXZ.x * 0.95 + uTime * 1.7) * cos(vWorldXZ.y * 0.9 - uTime * 1.3);
+        float c2 = sin((vWorldXZ.x - vWorldXZ.y) * 0.72 - uTime * 2.1);
+        float sparkle = smoothstep(0.68, 0.96, c1 * 0.65 + c2 * 0.45 + vWave * 0.4);
+        float crest = smoothstep(0.24, 0.46, vWave + c1 * 0.16);
+        col = mix(col, uFoam, crest * 0.52);
+        col += vec3(0.45, 0.92, 1.0) * sparkle * 0.48;
+        // Soft animated shore foam collar around enlarged arena hull
+        float hullDist = length(vWorldXZ * vec2(0.52, 1.0));
+        float ring = smoothstep(1.1, 0.0, abs(hullDist - 10.6 - sin(uTime * 2.0) * 0.35));
+        col = mix(col, uFoam, ring * 0.42);
+        gl_FragColor = vec4(col, 0.94);
       }
     `,
   });

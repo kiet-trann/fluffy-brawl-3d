@@ -1,30 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  /* Plushie Box Archive Material Tokens */
-  --box-board: #D07A3A;
-  --box-board-light: #DC894B;
-  --box-board-deep: #B56226;
-  --box-kraft: #C4763B;
-  --box-shelf: #16110E;
-  --box-ink: #0D0D0D;
-  --box-ink-soft: #261D17;
-  --box-tissue: #F6F6F6;
-  --box-tissue-muted: #EAE6DF;
-  --box-disabled-bg: #C7B29E;
-  --box-disabled-ink: #2E2219;
-  --box-hairline: rgba(13, 13, 13, 0.24);
+  /* Dynamic Character-Reactive Theme (defaults to Corgi Amber Gold) */
+  --hero-accent: #F59E0B;
+  --hero-deep: #EA580C;
+  --hero-soft: #FFF7ED;
+  --hero-glow: rgba(245, 158, 11, 0.34);
 
-  /* Archive Colorway Swatches */
-  --swatch-forest: #56734D;
-  --swatch-steel: #4A6B8A;
-  --swatch-violet: #6B4D8E;
-  --swatch-brick: #B13A2E;
+  /* AAA Party Game — Sunlit Toy-Porcelain & Broadcast Tokens */
+  --party-ink: #0F172A;
+  --party-ink-muted: #475569;
+  --party-porcelain: rgba(255, 255, 255, 0.9);
+  --party-porcelain-strong: rgba(255, 255, 255, 0.96);
+  --party-navy: rgba(15, 23, 42, 0.84);
+  --party-navy-solid: #0F172A;
+  --party-border-light: rgba(255, 255, 255, 0.95);
+  --party-border-subtle: rgba(15, 23, 42, 0.12);
 
-  /* Realistic Soft Elevation */
-  --shadow-box: 0 10px 26px rgba(13, 13, 13, 0.26), 0 2px 6px rgba(13, 13, 13, 0.18);
-  --shadow-pulled: 8px 14px 28px rgba(13, 13, 13, 0.42), 0 3px 10px rgba(13, 13, 13, 0.24);
-  --shadow-slip: 0 12px 32px rgba(13, 13, 13, 0.28), 0 2px 8px rgba(13, 13, 13, 0.14);
+  /* Soft Multi-Layer Toy-Glass Elevation (zero flat hard-offset shadows) */
+  --shadow-porcelain:
+    0 18px 42px rgba(15, 23, 42, 0.2),
+    0 4px 12px rgba(15, 23, 42, 0.1),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95);
+  --shadow-pill:
+    0 8px 20px rgba(15, 23, 42, 0.16),
+    0 2px 6px rgba(15, 23, 42, 0.08),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+  --shadow-hud-dark:
+    0 14px 34px rgba(2, 6, 23, 0.34),
+    0 4px 10px rgba(2, 6, 23, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 @layer base {
@@ -34,13 +39,16 @@
     padding: 0;
     overflow: hidden;
     user-select: none;
-    color: var(--box-ink);
-    caret-color: var(--box-ink);
+    color: var(--party-ink);
+    caret-color: var(--hero-deep);
   }
 
-  h1, h2, h3, .font-display {
-    font-family: 'Barlow Condensed', 'Be Vietnam Pro', sans-serif;
-    letter-spacing: 0.015em;
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Baloo 2', 'Be Vietnam Pro', sans-serif;
+    letter-spacing: 0.005em;
   }
 
   .font-mono-spec {
@@ -49,268 +57,285 @@
   }
 
   ::selection {
-    background-color: var(--box-ink);
-    color: var(--box-tissue);
+    background-color: var(--hero-accent);
+    color: #ffffff;
   }
 
   :focus-visible {
-    outline: 2px solid var(--box-ink);
+    outline: 2.5px solid var(--hero-deep);
     outline-offset: 2px;
   }
 }
 
-/* Custom Archive Scrollbars */
-.archive-scroll::-webkit-scrollbar {
+/* Custom Sleek Scrollbars */
+.party-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-.archive-scroll::-webkit-scrollbar-track {
-  background: rgba(13, 13, 13, 0.22);
+.party-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.06);
+  border-radius: 999px;
 }
 
-.archive-scroll::-webkit-scrollbar-thumb {
-  background: rgba(208, 122, 58, 0.72);
-  border-radius: 2px;
+.party-scroll::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.24);
+  border-radius: 999px;
 }
 
-.archive-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--box-board);
+.party-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--hero-accent);
 }
 
-/* Real Fibrous Kraft Cardboard Material (seamless raster tile) */
-.archive-board {
-  background-color: var(--box-board);
-  background-image: url('/textures/kraft-board.png');
-  background-size: 256px 256px;
-  background-repeat: repeat;
-  color: var(--box-ink);
-  border: 1.5px solid var(--box-ink);
-  border-radius: 3px;
-  box-shadow: var(--shadow-box);
+/* Sculpted Glossy Porcelain Card */
+.party-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(248, 250, 252, 0.88) 100%
+  );
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  border: 1.5px solid var(--party-border-light);
+  border-radius: 24px;
+  color: var(--party-ink);
+  box-shadow: var(--shadow-porcelain);
 }
 
-/* Real Crinkled Wrapping Tissue Paper Liner (seamless raster tile) */
-.archive-tissue {
-  background-color: var(--box-tissue);
-  background-image: url('/textures/tissue-paper.png');
-  background-size: 256px 256px;
-  background-repeat: repeat;
-  color: var(--box-ink);
-  border: 1.5px solid var(--box-ink);
-  border-radius: 3px;
-  box-shadow: var(--shadow-slip);
+/* Compact Glossy Porcelain Pill */
+.party-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(241, 245, 249, 0.88) 100%
+  );
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border: 1.5px solid var(--party-border-light);
+  border-radius: 999px;
+  color: var(--party-ink);
+  box-shadow: var(--shadow-pill);
 }
 
-/* Stark Ink Plaque / Dark Control Surface */
-.archive-ink {
-  background-color: var(--box-ink);
-  color: var(--box-tissue);
-  border: 1.5px solid var(--box-ink);
-  border-radius: 3px;
-  box-shadow: var(--shadow-box);
+/* Broadcast Dark Navy Glass Capsule (for Scoreboard, Timer, Controls) */
+.party-hud-dark {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 41, 59, 0.88) 0%,
+    rgba(15, 23, 42, 0.92) 100%
+  );
+  backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 20px;
+  color: #f8fafc;
+  box-shadow: var(--shadow-hud-dark);
 }
 
-/* Edge-to-Edge Recessed Collector Shelf Wall */
-.archive-shelf-stack {
-  background-color: var(--box-shelf);
-  border: 1.5px solid var(--box-ink);
-  border-radius: 0 0 3px 3px;
-  box-shadow: var(--shadow-box);
+/* Hero Floating Title Emblem Stroke (Sunlit Toy Pop) */
+.party-logo-text {
+  color: #ffffff;
+  text-shadow:
+    0 2px 0 rgba(15, 23, 42, 0.82),
+    0 6px 18px rgba(15, 23, 42, 0.34),
+    0 0 26px var(--hero-glow);
 }
 
-.archive-shelf-slot {
+/* Tactile Springy Toy Buttons */
+.party-btn {
   position: relative;
-  background-color: var(--box-shelf);
-  border-bottom: 1.5px solid var(--box-ink);
+  overflow: hidden;
+  border-radius: 16px;
+  transition:
+    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.2s ease,
+    filter 0.16s ease,
+    background-color 0.16s ease;
 }
 
-.archive-shelf-slot:last-child {
-  border-bottom: none;
+.party-btn:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.012);
+  filter: brightness(1.03);
 }
 
-.archive-shelf-slot > .drawer-box {
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
+.party-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
 }
 
-.archive-shelf-slot > .drawer-box-pulled {
-  position: relative;
-  z-index: 4;
-  border: 1.5px solid var(--box-ink);
-  border-radius: 2px;
-  box-shadow: var(--shadow-pulled);
+.party-btn:disabled {
+  background: #cbd5e1 !important;
+  color: #475569 !important;
+  border-color: #94a3b8 !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+  filter: none;
 }
 
-/* Top-Center Semi-Circular Finger-Pull Notch (reserved strictly for stackable boxes) */
-.box-notch {
+/* Dynamic Hero Accent CTA */
+.party-btn-hero {
+  background: linear-gradient(180deg, var(--hero-accent) 0%, var(--hero-deep) 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.48);
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.28);
+  box-shadow:
+    0 12px 24px var(--hero-glow),
+    0 3px 8px rgba(15, 23, 42, 0.18),
+    inset 0 2px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -3px 0 rgba(15, 23, 42, 0.18);
+}
+
+.party-btn-hero:hover:not(:disabled) {
+  box-shadow:
+    0 16px 30px var(--hero-glow),
+    0 6px 14px rgba(15, 23, 42, 0.2),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -3px 0 rgba(15, 23, 42, 0.18);
+}
+
+/* Vibrant Emerald Solo/Start CTA */
+.party-btn-emerald {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.42);
+  text-shadow: 0 1px 2px rgba(6, 78, 59, 0.35);
+  box-shadow:
+    0 10px 22px rgba(16, 185, 129, 0.32),
+    0 3px 8px rgba(15, 23, 42, 0.16),
+    inset 0 2px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -3px 0 rgba(6, 78, 59, 0.22);
+}
+
+/* Deep Broadcast Navy Button */
+.party-btn-navy {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    0 10px 22px rgba(15, 23, 42, 0.28),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -3px 0 rgba(2, 6, 23, 0.35);
+}
+
+/* Glossy Porcelain Secondary Button */
+.party-btn-porcelain {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  color: var(--party-ink);
+  border: 1.5px solid rgba(15, 23, 42, 0.12);
+  box-shadow:
+    0 6px 14px rgba(15, 23, 42, 0.1),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 0 rgba(15, 23, 42, 0.08);
+}
+
+/* Vibrant Coral Danger Button */
+.party-btn-danger {
+  background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.36);
+  box-shadow:
+    0 8px 18px rgba(220, 38, 38, 0.28),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -2.5px 0 rgba(127, 29, 29, 0.25);
+}
+
+/* Subtle Gloss Shimmer Sweep for Primary CTAs */
+.btn-sheen::after {
+  content: '';
   position: absolute;
-  top: -1px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 26px;
-  height: 10px;
-  background-color: var(--box-ink);
-  border-radius: 0 0 999px 999px;
+  top: -20%;
+  left: -60%;
+  width: 42%;
+  height: 140%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: skewX(-22deg);
+  animation: sheenSweep 4.6s ease-in-out infinite;
   pointer-events: none;
 }
 
-/* Tactile Drawer Slide Interaction */
-.drawer-box {
-  position: relative;
-  transition:
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.drawer-box:hover:not(:disabled) {
-  transform: translateX(-3px);
-}
-
-.drawer-box-pulled {
-  transform: translateX(-6px);
-}
-
-.drawer-box-pulled:hover:not(:disabled) {
-  transform: translateX(-8px);
-}
-
-@media (min-width: 768px) {
-  .drawer-box:hover:not(:disabled) {
-    transform: translateX(-5px);
+@keyframes sheenSweep {
+  0%,
+  72% {
+    left: -60%;
   }
-
-  .drawer-box-pulled {
-    transform: translateX(-14px);
-  }
-
-  .drawer-box-pulled:hover:not(:disabled) {
-    transform: translateX(-16px);
+  100% {
+    left: 140%;
   }
 }
 
-/* Crisp Tactile Archive Buttons */
-.archive-btn {
-  border: 1.5px solid var(--box-ink);
-  border-radius: 3px;
-  transition:
-    background-color 0.14s ease,
-    color 0.14s ease,
-    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.14s ease;
+/* Crisp Inputs with AA >= 4.5:1 Contrast */
+.party-input {
+  background-color: #f8fafc;
+  color: var(--party-ink);
+  border: 1.5px solid rgba(15, 23, 42, 0.16);
+  border-radius: 14px;
+  box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.06);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
-.archive-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(13, 13, 13, 0.22);
-}
-
-.archive-btn:active:not(:disabled) {
-  transform: translateY(0px);
-  box-shadow: 0 2px 6px rgba(13, 13, 13, 0.18);
-}
-
-/* Accessible Disabled Surface (No muddy opacity drop on cardboard!) */
-.archive-btn:disabled {
-  background-color: var(--box-disabled-bg);
-  background-image: none;
-  color: var(--box-disabled-ink);
-  border-color: var(--box-disabled-ink);
-  cursor: not-allowed;
-}
-
-/* Primary Ink Action */
-.archive-btn-ink {
-  background-color: var(--box-ink);
-  color: var(--box-tissue);
-}
-
-.archive-btn-ink:hover:not(:disabled) {
-  background-color: #201C19;
-}
-
-/* Outlined Cardboard Button */
-.archive-btn-board {
-  background-color: var(--box-board);
-  background-image: url('/textures/kraft-board.png');
-  background-size: 256px 256px;
-  color: var(--box-ink);
-}
-
-.archive-btn-board:hover:not(:disabled) {
-  background-color: var(--box-board-light);
-}
-
-/* Tissue White Button */
-.archive-btn-tissue {
-  background-color: var(--box-tissue);
-  color: var(--box-ink);
-}
-
-.archive-btn-tissue:hover:not(:disabled) {
-  background-color: #FFFFFF;
-}
-
-/* Inputs with AA >= 4.5:1 placeholder contrast */
-.archive-input {
-  background-color: #F6F6F6;
-  color: var(--box-ink);
-  border: 1.5px solid var(--box-ink);
-  border-radius: 3px;
-  transition: background-color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.archive-input::placeholder {
-  color: rgba(26, 20, 15, 0.72);
+.party-input::placeholder {
+  color: #475569;
   opacity: 1;
 }
 
-.archive-input:focus {
-  background-color: #FFFFFF;
-  box-shadow: 0 0 0 2px rgba(13, 13, 13, 0.2);
+.party-input:focus {
+  background-color: #ffffff;
+  border-color: var(--hero-accent);
+  box-shadow: 0 0 0 3px var(--hero-glow);
   outline: none;
 }
 
-/* Vertical Colorway Swatch Column (Right edge of each Archive Box) */
-.swatch-column {
-  display: flex;
-  flex-direction: column;
-  width: 11px;
-  flex-shrink: 0;
-  border-left: 1px solid var(--box-ink);
-  overflow: hidden;
+/* Character Showcase Dock Tile */
+.plush-tile {
+  position: relative;
+  border-radius: 20px;
+  transition:
+    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.24s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease;
 }
 
-.swatch-chip {
-  flex: 1;
-  border-bottom: 1px solid var(--box-ink);
+.plush-tile:hover {
+  transform: translateY(-4px) scale(1.03);
 }
 
-.swatch-chip:last-child {
-  border-bottom: none;
+.plush-tile-active {
+  transform: translateY(-6px) scale(1.05);
 }
 
-/* Orchestrated Entrance */
-@keyframes archiveSlideIn {
+.plush-tile-active:hover {
+  transform: translateY(-7px) scale(1.06);
+}
+
+/* Animations */
+@keyframes partyPopIn {
   0% {
     opacity: 0;
-    transform: translateX(18px);
+    transform: translateY(14px) scale(0.96);
   }
   100% {
     opacity: 1;
-    transform: translateX(0);
+    transform: translateY(0) scale(1);
   }
 }
 
-.animate-archive-rail {
-  animation: archiveSlideIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+.animate-party-in {
+  animation: partyPopIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes bannerStamp {
+@keyframes elasticBanner {
   0% {
     opacity: 0;
-    transform: scale(0.86) translateY(-6px);
+    transform: scale(0.76) translateY(-10px);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.04) translateY(0);
   }
   100% {
     opacity: 1;
@@ -318,15 +343,71 @@
   }
 }
 
-.animate-stamp {
-  animation: bannerStamp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+.animate-elastic {
+  animation: elasticBanner 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes floatSlow {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 2.8s ease-in-out infinite;
+}
+
+@keyframes spinSunburst {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-sunburst {
+  animation: spinSunburst 24s linear infinite;
+}
+
+@keyframes confettiFall {
+  0% {
+    transform: translateY(-12vh) translateX(0px) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(108vh) translateX(36px) rotate(560deg);
+    opacity: 0;
+  }
+}
+
+.confetti-piece {
+  position: absolute;
+  top: -12px;
+  border-radius: 3px;
+  pointer-events: none;
+  animation: confettiFall linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drawer-box,
-  .archive-btn,
-  .animate-archive-rail,
-  .animate-stamp {
+  .party-btn,
+  .plush-tile,
+  .btn-sheen::after,
+  .animate-party-in,
+  .animate-elastic,
+  .animate-float-slow,
+  .animate-sunburst,
+  .confetti-piece {
     animation: none !important;
     transition: none !important;
   }

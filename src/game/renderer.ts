@@ -105,6 +105,9 @@ export class GameRenderer {
   private particlePool: PooledParticle[] = [];
   private particleMaterials = new Map<string, THREE.MeshBasicMaterial>();
   private particleGeo = new THREE.DodecahedronGeometry(0.18, 0);
+  private shockRings: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; life: number; maxLife: number; maxScale: number }[] = [];
+  private shockRingGeo = new THREE.RingGeometry(0.55, 0.85, 28);
+  private lobbyWarmupMovingTimer = 0;
 
   private processedEvents = new Set<number>();
   private shakeIntensity = 0;
@@ -135,7 +138,7 @@ export class GameRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.16;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -252,11 +255,11 @@ export class GameRenderer {
   }
 
   private setupLights() {
-    const hemi = new THREE.HemisphereLight('#fffdf5', '#38bdf8', 0.95);
+    const hemi = new THREE.HemisphereLight('#ffffff', '#38bdf8', 1.15);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff5db', 1.45);
-    sun.position.set(20, 32, 22);
+    const sun = new THREE.DirectionalLight('#fff8e7', 1.65);
+    sun.position.set(20, 34, 24);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 1024;
     sun.shadow.mapSize.height = 1024;
@@ -271,8 +274,8 @@ export class GameRenderer {
     this.sunLight = sun;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight('#93c5fd', 0.55);
-    rim.position.set(-22, 14, -20);
+    const rim = new THREE.DirectionalLight('#fde68a', 0.72);
+    rim.position.set(-22, 16, -20);
     this.scene.add(rim);
   }
 
@@ -352,11 +355,11 @@ export class GameRenderer {
     this.currentMapId = mapId;
 
     if (mapId === 'submarine') {
-      this.setSky('#1d4ed8', '#60a5fa', '#fef3c7', '#bfdbfe');
+      this.setSky('#0284c7', '#38bdf8', '#fef9c3', '#bae6fd');
 
-      const waterGeo = new THREE.PlaneGeometry(180, 180, 48, 48);
+      const waterGeo = new THREE.PlaneGeometry(210, 210, 48, 48);
       waterGeo.rotateX(-Math.PI / 2);
-      this.oceanMat = createOceanMaterial('#06b6d4', '#0369a1');
+      this.oceanMat = createOceanMaterial('#22d3ee', '#0284c7');
       this.oceanMesh = new THREE.Mesh(waterGeo, this.oceanMat);
       this.oceanMesh.position.y = -2.0;
       this.mapGroup.add(this.oceanMesh);
@@ -782,6 +785,23 @@ export class GameRenderer {
     }
   }
 
+  private spawnShockRing(x: number, y: number, z: number, color: string, maxScale = 3.2, maxLife = 0.36) {
+    if (this.shockRings.length >= 16) return;
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.shockRingGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, Math.max(0.08, y), z);
+    mesh.scale.setScalar(0.35);
+    this.scene.add(mesh);
+    this.shockRings.push({ mesh, mat, life: maxLife, maxLife, maxScale });
+  }
+
   private handleEvents(events: GameEvent[]) {
     for (const ev of events) {
       if (this.processedEvents.has(ev.id)) continue;
@@ -794,36 +814,43 @@ export class GameRenderer {
       switch (ev.type) {
         case 'hit':
           sound.playHit(false);
-          this.spawnBurst(ev.x, ev.y + 0.4, ev.z, '#fef08a', 6, 5);
+          this.spawnBurst(ev.x, ev.y + 0.4, ev.z, '#fef08a', 7, 5.5);
+          this.spawnShockRing(ev.x, ev.y, ev.z, '#fef08a', 2.2, 0.24);
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
           break;
         case 'pan_clang':
           sound.playPanClang();
-          this.spawnBurst(ev.x, ev.y + 0.5, ev.z, '#facc15', 14, 8);
+          this.spawnBurst(ev.x, ev.y + 0.5, ev.z, '#facc15', 16, 8.5);
+          this.spawnShockRing(ev.x, ev.y, ev.z, '#facc15', 3.4, 0.34);
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.42);
           break;
         case 'bat_homerun':
           sound.playBatHomeRun();
-          this.spawnBurst(ev.x, ev.y + 0.5, ev.z, '#fb923c', 16, 10);
+          this.spawnBurst(ev.x, ev.y + 0.5, ev.z, '#fb923c', 18, 10.5);
+          this.spawnShockRing(ev.x, ev.y, ev.z, '#fb923c', 3.8, 0.36);
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.48);
           break;
         case 'freeze':
           sound.playFreeze();
-          this.spawnBurst(ev.x, ev.y + 0.4, ev.z, '#7dd3fc', 12, 7);
+          this.spawnBurst(ev.x, ev.y + 0.4, ev.z, '#7dd3fc', 14, 7.5);
+          this.spawnShockRing(ev.x, ev.y, ev.z, '#38bdf8', 2.8, 0.32);
           break;
         case 'bomb_explode':
           sound.playExplosion();
-          this.spawnBurst(ev.x, ev.y + 0.4, ev.z, '#f97316', 18, 12);
-          this.spawnBurst(ev.x, ev.y + 0.6, ev.z, '#fde047', 12, 9);
+          this.spawnBurst(ev.x, ev.y + 0.4, ev.z, '#f97316', 20, 12.5);
+          this.spawnBurst(ev.x, ev.y + 0.6, ev.z, '#fde047', 14, 9.5);
+          this.spawnShockRing(ev.x, 0.12, ev.z, '#fb923c', 6.2, 0.42);
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.68);
           break;
         case 'splash':
           sound.playSplash();
-          this.spawnBurst(ev.x, ev.y + 0.4, ev.z, '#e0f2fe', 14, 9);
+          this.spawnBurst(ev.x, ev.y + 0.4, ev.z, '#e0f2fe', 16, 9);
+          this.spawnShockRing(ev.x, ev.y + 0.08, ev.z, '#bae6fd', 4.0, 0.45);
           break;
         case 'ko':
           sound.playKO();
-          this.spawnBurst(ev.x, ev.y + 0.8, ev.z, '#fde047', 12, 7);
+          this.spawnBurst(ev.x, ev.y + 0.8, ev.z, '#fde047', 14, 7.5);
+          this.spawnShockRing(ev.x, ev.y, ev.z, '#f43f5e', 3.6, 0.36);
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.3);
           break;
         case 'grab':
@@ -1137,8 +1164,14 @@ export class GameRenderer {
       rig.teamRing.visible = p.alive && overFloor && lp.y > -0.1;
       rig.blobShadow.visible = p.alive && overFloor && lp.y > -0.1;
 
+      const inSoloShowcase =
+        snapshot.phase === 'lobby' &&
+        snapshot.players.length <= 1 &&
+        this.lobbyWarmupMovingTimer <= 0;
+
       const label = this.getOrCreateNameLabel(p);
-      label.sprite.visible = p.alive;
+      label.sprite.visible = p.alive && !inSoloShowcase;
+      rig.barGroup.visible = p.alive && !inSoloShowcase;
 
       // STRIDE-MATCHED WALK CYCLE (ZERO FOOT SKATING!)
       const horizSpeed = visualHorizSpeed;
@@ -1256,7 +1289,14 @@ export class GameRenderer {
           const swing = Math.sin((p.punchTimer / 0.24) * Math.PI);
           rig.rightArm.rotation.x = -1.9 * swing;
           rig.leftArm.rotation.x = 0.55 * swing;
+        } else if (snapshot.phase === 'lobby' && horizSpeed < 0.2 && isMe && this.lobbyWarmupMovingTimer <= 0) {
+          // Adorable playful wave & bounce while hero-showcased on the Home screen!
+          const wave = Math.sin(this.animTime * 6.2);
+          rig.rightArm.rotation.x = -2.35 + wave * 0.32;
+          rig.leftArm.rotation.x = -0.2 + Math.sin(this.animTime * 3.1) * 0.14;
+          rig.headGroup.rotation.z = Math.sin(this.animTime * 2.4) * 0.08;
         } else {
+          rig.headGroup.rotation.z = 0;
           rig.leftArm.rotation.x = -Math.sin(stride) * 0.68 * moveAmt;
           rig.rightArm.rotation.x = p.heldWeaponType ? -0.82 : Math.sin(stride) * 0.68 * moveAmt;
         }
@@ -1468,34 +1508,104 @@ export class GameRenderer {
       pt.mesh.scale.setScalar(pt.scale0 * frac);
     }
 
-    // Spacious camera smoothly tracking the local player across extra-large maps!
-    let focusX = 0;
-    let focusZ = 0;
-    let camHeight = 22.5;
-    let camBack = 23.5;
-
-    if (snapshot.mapId === 'beast_ball' || snapshot.mapId === 'gummy_heist') {
-      camHeight = 25.5;
-      camBack = 26.5;
-    }
-    if (localPlayer && localPlayer.alive) {
-      const fx = localVisualPos ? localVisualPos.x : localPlayer.x;
-      const fz = localVisualPos ? localVisualPos.z : localPlayer.z;
-      focusX = fx * 0.64;
-      focusZ = fz * 0.54;
-    } else if (snapshot.ball) {
-      focusX = snapshot.ball.x * 0.52;
-      focusZ = snapshot.ball.z * 0.42;
+    // Update expanding 3D hit shockwave rings
+    for (let i = this.shockRings.length - 1; i >= 0; i--) {
+      const sr = this.shockRings[i];
+      sr.life -= dt;
+      if (sr.life <= 0) {
+        this.scene.remove(sr.mesh);
+        sr.mat.dispose();
+        this.shockRings.splice(i, 1);
+        continue;
+      }
+      const prog = 1 - sr.life / sr.maxLife;
+      sr.mesh.scale.setScalar(0.35 + prog * sr.maxScale);
+      sr.mat.opacity = (1 - prog) * 0.85;
     }
 
-    this.scratchTarget.set(focusX, 0.5, focusZ);
-    this.camTarget.lerp(this.scratchTarget, Math.min(1, dt * 6));
-    this.scratchDesired.set(
-      focusX * 0.88,
-      camHeight * this.zoomFactor,
-      focusZ * 0.72 + camBack * this.zoomFactor
-    );
-    this.camPos.lerp(this.scratchDesired, Math.min(1, dt * 5));
+    // Hero Showcase Lobby Camera (Pixar 3/4 closeup when idle on Home -> smoothly swoops out on move/match!)
+    if (snapshot.phase === 'lobby' && localPlayer && localPlayer.alive) {
+      const spd = Math.hypot(localPlayer.vx, localPlayer.vz);
+      const hasMoveInput = Math.hypot(localMove?.moveX ?? 0, localMove?.moveZ ?? 0) > 0.1;
+      if (spd > 0.35 || hasMoveInput || localPlayer.punchTimer > 0 || localPlayer.dashTimer > 0) {
+        this.lobbyWarmupMovingTimer = 4.5;
+      } else {
+        this.lobbyWarmupMovingTimer = Math.max(0, this.lobbyWarmupMovingTimer - dt);
+      }
+    } else {
+      this.lobbyWarmupMovingTimer = 0;
+    }
+
+    const useHeroLobbyCam =
+      snapshot.phase === 'lobby' &&
+      localPlayer &&
+      localPlayer.alive &&
+      snapshot.players.length <= 1 &&
+      this.lobbyWarmupMovingTimer <= 0;
+
+    if (useHeroLobbyCam && localPlayer) {
+      const px = localVisualPos ? localVisualPos.x : localPlayer.x;
+      const py = localVisualPos ? localVisualPos.y : localPlayer.y;
+      const pz = localVisualPos ? localVisualPos.z : localPlayer.z;
+      const isPortrait = this.camera.aspect < 1.0;
+      const orbitSway = Math.sin(this.animTime * 0.45) * (isPortrait ? 0.65 : 1.05);
+
+      if (isPortrait) {
+        // Mobile portrait: center plushie horizontally & elevate into upper open 40% above bottom Play Hub!
+        this.scratchTarget.set(px, py - 1.25, pz);
+        this.scratchDesired.set(
+          px + orbitSway,
+          (py + 2.85) * this.zoomFactor,
+          pz + 8.8 * this.zoomFactor
+        );
+      } else {
+        // Desktop landscape: Pixar 3/4 closeup placing giant waving plushie in open left-center hero stage!
+        this.scratchTarget.set(px + 1.45, py + 0.55, pz);
+        this.scratchDesired.set(
+          px + 2.1 + orbitSway,
+          (py + 3.45) * this.zoomFactor,
+          pz + 7.1 * this.zoomFactor
+        );
+      }
+
+      if (this.animTime < 0.35) {
+        // Snap immediately on first load so players get the WOW hero closeup on Frame 1!
+        this.camTarget.copy(this.scratchTarget);
+        this.camPos.copy(this.scratchDesired);
+      } else {
+        this.camTarget.lerp(this.scratchTarget, Math.min(1, dt * 4.8));
+        this.camPos.lerp(this.scratchDesired, Math.min(1, dt * 4.4));
+      }
+    } else {
+      // Spacious tactical camera smoothly tracking the local player across extra-large maps!
+      let focusX = 0;
+      let focusZ = 0;
+      let camHeight = 22.5;
+      let camBack = 23.5;
+
+      if (snapshot.mapId === 'beast_ball' || snapshot.mapId === 'gummy_heist') {
+        camHeight = 25.5;
+        camBack = 26.5;
+      }
+      if (localPlayer && localPlayer.alive) {
+        const fx = localVisualPos ? localVisualPos.x : localPlayer.x;
+        const fz = localVisualPos ? localVisualPos.z : localPlayer.z;
+        focusX = fx * 0.64;
+        focusZ = fz * 0.54;
+      } else if (snapshot.ball) {
+        focusX = snapshot.ball.x * 0.52;
+        focusZ = snapshot.ball.z * 0.42;
+      }
+
+      this.scratchTarget.set(focusX, 0.5, focusZ);
+      this.camTarget.lerp(this.scratchTarget, Math.min(1, dt * 6));
+      this.scratchDesired.set(
+        focusX * 0.88,
+        camHeight * this.zoomFactor,
+        focusZ * 0.72 + camBack * this.zoomFactor
+      );
+      this.camPos.lerp(this.scratchDesired, Math.min(1, dt * 5));
+    }
 
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.8);
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
