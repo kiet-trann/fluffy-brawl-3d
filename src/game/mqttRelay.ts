@@ -129,7 +129,7 @@ export class MqttRelayClient {
           this.emitError('relay-timeout');
           this.close();
         }
-      }, 8500);
+      }, 5000);
 
       ws.onopen = () => {
         if (this.closed || this.ws !== ws) return;

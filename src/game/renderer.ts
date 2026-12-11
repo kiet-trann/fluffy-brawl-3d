@@ -71,8 +71,15 @@ export class GameRenderer {
   private gummyMeshes = new Map<string, THREE.Group>();
   private projMeshes = new Map<string, THREE.Mesh>();
   private ballMesh: THREE.Group | null = null;
-  private lastSnapshotRef: MatchSnapshot | null = null;
-  private timeSinceSnapshot = 0;
+
+  // 2-snapshot interpolation buffer + 0ms Guest local prediction state
+  private prevSnapRef: MatchSnapshot | null = null;
+  private currSnapRef: MatchSnapshot | null = null;
+  private interpElapsed = 0;
+  private avgSnapInterval = 0.055;
+  private predictedLocalPos: { x: number; z: number } | null = null;
+  private predictedLocalRotY = 0;
+  private predRotInit = false;
 
   // Shared GPU geometries/materials to avoid GC micro-stutters during 8-player brawls
   private sharedIceGeo = new THREE.CylinderGeometry(3.88, 3.68, 0.9, 6);
@@ -224,6 +231,10 @@ export class GameRenderer {
       this.moveMarker.position.set(x, 0.055, z);
       if (triggerPulse) this.moveMarkerPulse = 1.0;
     }
+  }
+
+  public getPredictedLocalPos(): { x: number; z: number } | null {
+    return this.predictedLocalPos;
   }
 
   public setQuality(q: QualityLevel) {
@@ -852,7 +863,8 @@ export class GameRenderer {
     snapshot: MatchSnapshot | null,
     localPlayerId: string,
     dt: number,
-    isLocalHost = true
+    isLocalHost = true,
+    localMove?: { moveX: number; moveZ: number }
   ) {
     this.animTime += dt;
 
@@ -898,14 +910,24 @@ export class GameRenderer {
 
     if (this.currentMapId !== snapshot.mapId) {
       this.buildMap(snapshot.mapId);
+      this.prevSnapRef = null;
+      this.currSnapRef = null;
+      this.predRotInit = false;
     }
 
-    // Track exact elapsed time since latest network snapshot for velocity dead-reckoning on Guests!
-    if (snapshot !== this.lastSnapshotRef) {
-      this.lastSnapshotRef = snapshot;
-      this.timeSinceSnapshot = 0;
+    // 2-snapshot interpolation buffer with dynamic arrival-interval pacing (eliminates jitter/stutter!)
+    if (snapshot !== this.currSnapRef) {
+      if (this.currSnapRef && this.currSnapRef.mapId === snapshot.mapId) {
+        const measured = Math.max(0.028, Math.min(0.14, this.interpElapsed || 0.05));
+        this.avgSnapInterval = this.avgSnapInterval * 0.72 + measured * 0.28;
+        this.prevSnapRef = this.currSnapRef;
+      } else {
+        this.prevSnapRef = null;
+      }
+      this.currSnapRef = snapshot;
+      this.interpElapsed = 0;
     } else {
-      this.timeSinceSnapshot = Math.min(0.14, this.timeSinceSnapshot + dt);
+      this.interpElapsed = Math.min(0.2, this.interpElapsed + dt);
     }
 
     this.handleEvents(snapshot.events);
@@ -969,16 +991,24 @@ export class GameRenderer {
 
     const activePlayerIds = new Set<string>();
     let localPlayer: PlayerState | null = null;
-    // Frame-rate independent exponential smoothing + velocity dead-reckoning on Guests!
-    const posAlpha = isLocalHost ? 1.0 : 1 - Math.exp(-20 * dt);
-    const propAlpha = isLocalHost ? 1.0 : 1 - Math.exp(-18 * dt);
-    const extrap = isLocalHost ? 0 : Math.min(this.timeSinceSnapshot, 0.1);
+    let localVisualPos: THREE.Vector3 | null = null;
+    // Smooth interpolation factor across [prevSnap -> currSnap] for zero-jitter Guest rendering!
+    const interpT = isLocalHost ? 1 : Math.min(1, this.interpElapsed / Math.max(0.032, this.avgSnapInterval));
+    const lateCoast = isLocalHost ? 0 : Math.min(0.045, Math.max(0, this.interpElapsed - this.avgSnapInterval));
+    const remoteAlpha = isLocalHost ? 1.0 : 1 - Math.exp(-24 * dt);
+    const propAlpha = isLocalHost ? 1.0 : 1 - Math.exp(-22 * dt);
     const crowdedOrLowFps =
       this.quality === 'fast' || this.currentFps < 40 || snapshot.players.length >= 6;
 
+    const prevPlayersById =
+      !isLocalHost && this.prevSnapRef
+        ? new Map(this.prevSnapRef.players.map((pp) => [pp.id, pp]))
+        : null;
+
     for (const p of snapshot.players) {
       activePlayerIds.add(p.id);
-      if (p.id === localPlayerId) localPlayer = p;
+      const isMe = p.id === localPlayerId;
+      if (isMe) localPlayer = p;
 
       let rig = this.playerRigs.get(p.id);
       if (!rig || rig.species !== p.species || rig.team !== p.team) {
@@ -994,44 +1024,126 @@ export class GameRenderer {
         this.playerRigs.set(p.id, rig);
       }
 
-      const overFloor = this.isOverSolidFloor(p.x, p.z, snapshot);
-      rig.root.visible = p.alive;
-      rig.teamRing.visible = p.alive && overFloor && p.y > -0.1;
-      rig.blobShadow.visible = p.alive && overFloor && p.y > -0.1;
-
-      const label = this.getOrCreateNameLabel(p);
-      label.sprite.visible = p.alive;
-
       let lp = this.playerLerpPos.get(p.id);
       if (!lp) {
         lp = new THREE.Vector3(p.x, p.y, p.z);
         this.playerLerpPos.set(p.id, lp);
       }
-      // Velocity-assisted target removes 15–20Hz micro-stutter on Guests!
-      this.scratchPos.set(
-        p.x + p.vx * extrap,
-        p.y + p.vy * extrap * 0.45,
-        p.z + p.vz * extrap
-      );
-      if (posAlpha >= 1 || lp.distanceToSquared(this.scratchPos) > 25) {
-        lp.copy(this.scratchPos);
-      } else {
-        lp.lerp(this.scratchPos, posAlpha);
-      }
-
       let lq = this.playerLerpQuat.get(p.id);
       if (!lq) {
         lq = new THREE.Quaternion(p.qx, p.qy, p.qz, p.qw);
         this.playerLerpQuat.set(p.id, lq);
       }
-      this.scratchQuat.set(p.qx, p.qy, p.qz, p.qw);
-      if (posAlpha >= 1) lq.copy(this.scratchQuat);
-      else lq.slerp(this.scratchQuat, posAlpha);
+
+      let visualHorizSpeed = Math.hypot(p.vx, p.vz);
+
+      if (isLocalHost) {
+        lp.set(p.x, p.y, p.z);
+        lq.set(p.qx, p.qy, p.qz, p.qw);
+      } else if (isMe && p.alive) {
+        // 0ms CLIENT-SIDE PREDICTION FOR GUEST'S OWN CHARACTER!
+        const canControl =
+          p.koTimer <= 0 &&
+          p.frozenTimer <= 0 &&
+          !p.grabbedById &&
+          p.dashTimer <= 0 &&
+          p.y > -0.25 &&
+          (snapshot.phase === 'playing' || snapshot.phase === 'lobby');
+
+        const mx = localMove?.moveX ?? 0;
+        const mz = localMove?.moveZ ?? 0;
+        const moveMag = Math.hypot(mx, mz);
+
+        if (canControl && moveMag > 0.08) {
+          let predSpeed = 4.6;
+          if (p.exhaustedTimer > 0) predSpeed *= 0.62;
+          if (p.grabbedTargetId) predSpeed *= 0.78;
+          const nx = mx / Math.max(1, moveMag);
+          const nz = mz / Math.max(1, moveMag);
+          lp.x += nx * predSpeed * dt;
+          lp.z += nz * predSpeed * dt;
+          visualHorizSpeed = Math.max(visualHorizSpeed, predSpeed);
+
+          // Instant 0ms visual facing rotation!
+          const targetRot = Math.atan2(nx, nz);
+          if (!this.predRotInit) {
+            this.predictedLocalRotY = targetRot;
+            this.predRotInit = true;
+          } else {
+            let diff = targetRot - this.predictedLocalRotY;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            this.predictedLocalRotY += diff * Math.min(1, dt * 22);
+          }
+          this.scratchQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.predictedLocalRotY);
+          lq.slerp(this.scratchQuat, 1 - Math.exp(-26 * dt));
+        } else {
+          this.scratchQuat.set(p.qx, p.qy, p.qz, p.qw);
+          lq.slerp(this.scratchQuat, remoteAlpha);
+          this.predictedLocalRotY = p.rotY;
+          this.predRotInit = true;
+        }
+
+        // Gentle authoritative reconciliation toward Host state (never snaps unless knocked far / respawned!)
+        this.scratchPos.set(p.x, p.y, p.z);
+        const errSq = lp.distanceToSquared(this.scratchPos);
+        if (errSq > 36) {
+          lp.copy(this.scratchPos);
+        } else {
+          const movingNow = canControl && moveMag > 0.08;
+          const horizErr = Math.hypot(lp.x - p.x, lp.z - p.z);
+          const corrRate = !canControl
+            ? 20
+            : movingNow
+              ? horizErr > 2.2
+                ? 14
+                : 4.5
+              : 14;
+          const alpha = 1 - Math.exp(-corrRate * dt);
+          lp.x += (p.x - lp.x) * alpha;
+          lp.z += (p.z - lp.z) * alpha;
+          lp.y += (p.y - lp.y) * (1 - Math.exp(-20 * dt));
+        }
+
+        this.predictedLocalPos = { x: lp.x, z: lp.z };
+      } else {
+        // True 2-snapshot interpolation for remote players -> ZERO jitter/stutter!
+        const prevP = prevPlayersById?.get(p.id);
+        if (prevP && prevP.alive && Math.hypot(p.x - prevP.x, p.z - prevP.z) < 5.0) {
+          const ix = prevP.x + (p.x - prevP.x) * interpT + p.vx * lateCoast;
+          const iy = prevP.y + (p.y - prevP.y) * interpT + p.vy * lateCoast * 0.4;
+          const iz = prevP.z + (p.z - prevP.z) * interpT + p.vz * lateCoast;
+          this.scratchPos.set(ix, iy, iz);
+        } else {
+          this.scratchPos.set(
+            p.x + p.vx * lateCoast,
+            p.y + p.vy * lateCoast * 0.4,
+            p.z + p.vz * lateCoast
+          );
+        }
+        if (lp.distanceToSquared(this.scratchPos) > 25) {
+          lp.copy(this.scratchPos);
+        } else {
+          lp.lerp(this.scratchPos, remoteAlpha);
+        }
+        this.scratchQuat.set(p.qx, p.qy, p.qz, p.qw);
+        lq.slerp(this.scratchQuat, remoteAlpha);
+      }
+
+      if (isMe) localVisualPos = lp;
+
+      const overFloor = this.isOverSolidFloor(lp.x, lp.z, snapshot);
+      rig.root.visible = p.alive;
+      rig.teamRing.visible = p.alive && overFloor && lp.y > -0.1;
+      rig.blobShadow.visible = p.alive && overFloor && lp.y > -0.1;
+
+      const label = this.getOrCreateNameLabel(p);
+      label.sprite.visible = p.alive;
 
       // STRIDE-MATCHED WALK CYCLE (ZERO FOOT SKATING!)
-      const horizSpeed = Math.hypot(p.vx, p.vz);
+      const horizSpeed = visualHorizSpeed;
       const isStanding = p.koTimer <= 0 && p.frozenTimer <= 0 && !p.grabbedById && p.dashTimer <= 0;
-      const onFloor = p.y <= 1.05 && overFloor;
+      const onFloor = lp.y <= 1.05 && overFloor;
       let stride = this.playerStridePhase.get(p.id) ?? 0;
 
       if (isStanding && onFloor && horizSpeed > 0.25) {
@@ -1260,11 +1372,20 @@ export class GameRenderer {
         isNewBall = true;
       }
       this.ballMesh.visible = true;
-      this.scratchPos.set(
-        snapshot.ball.x + snapshot.ball.vx * extrap,
-        snapshot.ball.y + snapshot.ball.vy * extrap * 0.5,
-        snapshot.ball.z + snapshot.ball.vz * extrap
-      );
+      const prevBall = !isLocalHost ? this.prevSnapRef?.ball : null;
+      if (prevBall && Math.hypot(snapshot.ball.x - prevBall.x, snapshot.ball.z - prevBall.z) < 8) {
+        this.scratchPos.set(
+          prevBall.x + (snapshot.ball.x - prevBall.x) * interpT + snapshot.ball.vx * lateCoast,
+          prevBall.y + (snapshot.ball.y - prevBall.y) * interpT + snapshot.ball.vy * lateCoast * 0.5,
+          prevBall.z + (snapshot.ball.z - prevBall.z) * interpT + snapshot.ball.vz * lateCoast
+        );
+      } else {
+        this.scratchPos.set(
+          snapshot.ball.x + snapshot.ball.vx * lateCoast,
+          snapshot.ball.y + snapshot.ball.vy * lateCoast * 0.5,
+          snapshot.ball.z + snapshot.ball.vz * lateCoast
+        );
+      }
       this.scratchQuat.set(
         snapshot.ball.qx,
         snapshot.ball.qy,
@@ -1300,9 +1421,9 @@ export class GameRenderer {
         isNew = true;
       }
       this.scratchPos.set(
-        pr.x + pr.vx * extrap,
-        pr.y + pr.vy * extrap,
-        pr.z + pr.vz * extrap
+        pr.x + pr.vx * lateCoast,
+        pr.y + pr.vy * lateCoast,
+        pr.z + pr.vz * lateCoast
       );
       if (isNew || propAlpha >= 1) {
         mesh.position.copy(this.scratchPos);
@@ -1358,8 +1479,10 @@ export class GameRenderer {
       camBack = 26.5;
     }
     if (localPlayer && localPlayer.alive) {
-      focusX = localPlayer.x * 0.64;
-      focusZ = localPlayer.z * 0.54;
+      const fx = localVisualPos ? localVisualPos.x : localPlayer.x;
+      const fz = localVisualPos ? localVisualPos.z : localPlayer.z;
+      focusX = fx * 0.64;
+      focusZ = fz * 0.54;
     } else if (snapshot.ball) {
       focusX = snapshot.ball.x * 0.52;
       focusZ = snapshot.ball.z * 0.42;

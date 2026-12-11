@@ -341,8 +341,10 @@ export type NetMessage =
   | { type: 'update_profile'; name?: string; species?: AnimalSpecies; team?: TeamId; ready?: boolean }
   | { type: 'lobby_state'; players: LobbyPlayer[]; settings: RoomSettings; roomCode: string }
   | { type: 'input'; seq?: number; input: PlayerInput }
+  | { type: 'pinput'; d: number[] }
   | { type: 'snapshot'; snapshot: MatchSnapshot }
   | { type: 'psnap'; pkt: unknown }
+  | { type: 'rtc'; sig: unknown }
   | { type: 'resync_req' }
   | { type: 'ping'; ts: number }
   | { type: 'pong'; ts: number }

@@ -125,6 +125,10 @@ export default function App() {
         ? 'local-preview'
         : (netRef.current?.localId ?? 'local-preview');
     const me = snap?.players.find((p) => p.id === myId);
+    // On Guests, use 0ms live predicted position for LoL click-to-move arrival & cursor aiming!
+    const predPos = netRef.current?.role === 'guest' ? renderer?.getPredictedLocalPos() : null;
+    const myX = predPos ? predPos.x : (me?.x ?? 0);
+    const myZ = predPos ? predPos.z : (me?.z ?? 0);
 
     let moveX = 0;
     let moveZ = 0;
@@ -150,8 +154,8 @@ export default function App() {
       // Walk smoothly toward LoL click-to-move waypoint until arrived!
       const tgt = moveTargetRef.current;
       if (tgt) {
-        const dx = tgt.x - me.x;
-        const dz = tgt.z - me.z;
+        const dx = tgt.x - myX;
+        const dz = tgt.z - myZ;
         const dist = Math.hypot(dx, dz);
         if (dist <= 0.48) {
           moveTargetRef.current = null;
@@ -175,8 +179,8 @@ export default function App() {
     if (lat.aimFromClick && m.hasMoved && renderer && me && me.alive) {
       const pt = renderer.screenToWorldFloor(m.clientX, m.clientY);
       if (pt) {
-        const dx = pt.x - me.x;
-        const dz = pt.z - me.z;
+        const dx = pt.x - myX;
+        const dz = pt.z - myZ;
         if (Math.hypot(dx, dz) > 0.2) {
           aimAngle = Math.atan2(dx, dz);
         }
@@ -394,6 +398,7 @@ export default function App() {
       const role = net?.role ?? 'none';
       const myPlayerId = role === 'none' ? 'local-preview' : net!.localId;
 
+      let guestMove: { moveX: number; moveZ: number } | undefined;
       if (role === 'host' || role === 'none') {
         physAccum += dt;
         let steps = 0;
@@ -426,11 +431,13 @@ export default function App() {
           setSnapshot(snap);
         }
       } else if (role === 'guest') {
-        // Smart delta + 0ms instant action edge flush handled inside NetworkManager.sendInput()
-        net!.sendInput(consumeLocalInput());
+        // Consume input once per frame: send lean compact input to Host AND drive 0ms local prediction!
+        const localInp = consumeLocalInput();
+        guestMove = { moveX: localInp.moveX, moveZ: localInp.moveZ };
+        net!.sendInput(localInp);
       }
 
-      renderer.render(snapshotRef.current, myPlayerId, dt, role !== 'guest');
+      renderer.render(snapshotRef.current, myPlayerId, dt, role !== 'guest', guestMove);
 
       fpsUiAccum += dt;
       if (fpsUiAccum >= 0.7) {

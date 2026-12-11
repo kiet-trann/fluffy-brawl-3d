@@ -1,4 +1,3 @@
-import Peer, { DataConnection } from 'peerjs';
 import {
   AnimalSpecies,
   LobbyPlayer,
@@ -10,41 +9,14 @@ import {
   TeamId,
 } from './types';
 import { MqttRelayClient, RELAY_BROKERS } from './mqttRelay';
+import { FastP2PLink, RtcSignal } from './fastP2P';
 import { PackedSnapshot, packSnapshot, unpackSnapshot } from './netCodec';
 
-const PEER_PREFIX = 'fluffy-brawl-v3-';
 const TOPIC_PREFIX = 'fb3d/v3';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 // First letter encodes which WSS relay broker hosts the room (invisible to users!)
 const BROKER_0_PREFIX = 'ABCDEFGHJKLM'; // wss://broker.hivemq.com:8884/mqtt
 const BROKER_1_PREFIX = 'NPQRSTUVWXYZ'; // wss://broker.emqx.io:8084/mqtt
-
-const PEER_CONFIG = {
-  debug: 0,
-  config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun.cloudflare.com:3478' },
-      // Public OpenRelay TURN servers (UDP + TCP + TLS on 80/443 for strict NATs)
-      {
-        urls: 'turn:openrelay.metered.ca:80',
-        username: 'openrelayproject',
-        credential: 'openrelayproject',
-      },
-      {
-        urls: 'turn:openrelay.metered.ca:443',
-        username: 'openrelayproject',
-        credential: 'openrelayproject',
-      },
-      {
-        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-        username: 'openrelayproject',
-        credential: 'openrelayproject',
-      },
-    ],
-  },
-};
 
 function randomId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
@@ -66,10 +38,47 @@ function brokerIndexForCode(code: string): number {
 
 export function extractRoomCode(raw: string): string {
   const trimmed = raw.trim();
-  // Support pasting full invite URL like https://.../?room=K7M2
   const match = trimmed.match(/[?&]room=([A-Za-z0-9]{3,8})/i);
   if (match) return match[1].toUpperCase();
   return trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+function packInputTuple(seq: number, inp: PlayerInput): number[] {
+  const flags =
+    (inp.jump ? 1 : 0) |
+    (inp.punch ? 2 : 0) |
+    (inp.grab ? 4 : 0) |
+    (inp.dash ? 8 : 0) |
+    (inp.specThrow ? 16 : 0);
+  const arr = [
+    seq,
+    Math.round(inp.moveX * 100) / 100,
+    Math.round(inp.moveZ * 100) / 100,
+    flags,
+  ];
+  if (inp.aimAngle !== undefined) {
+    arr.push(Math.round(inp.aimAngle * 1000) / 1000);
+  }
+  return arr;
+}
+
+function unpackInputTuple(d: number[]): { seq: number; input: PlayerInput } {
+  const flags = d[3] ?? 0;
+  const input: PlayerInput = {
+    moveX: d[1] ?? 0,
+    moveZ: d[2] ?? 0,
+    jump: (flags & 1) !== 0,
+    punch: (flags & 2) !== 0,
+    grab: (flags & 4) !== 0,
+    dash: (flags & 8) !== 0,
+    specX: 0,
+    specZ: 0,
+    specThrow: (flags & 16) !== 0,
+  };
+  if (d.length >= 5 && typeof d[4] === 'number') {
+    input.aimAngle = d[4];
+  }
+  return { seq: d[0] ?? 0, input };
 }
 
 type RelayEnvelope =
@@ -91,20 +100,21 @@ export class NetworkManager {
   public localId = 'local-host';
   public roomCode = '';
 
-  // Layer 1: Direct WebRTC P2P (ultra-low latency on LAN/open NAT)
-  private peer: Peer | null = null;
-  private hostConn: DataConnection | null = null;
-  private guestConns = new Map<string, DataConnection>();
+  // Layer 1 (Ultra-Fast Unreliable UDP): Native WebRTC signaled over WSS Relay!
+  private guestLinks = new Map<string, FastP2PLink>();
+  private hostLink: FastP2PLink | null = null;
+  private hostPeerId = '';
 
-  // Layer 2: WSS MQTT Relay (100% firewall/4G/CGNAT-proof over HTTPS/WSS)
+  // Layer 2 (100% Firewall/4G-Proof): Dual-Broker WSS MQTT Relay
   private relay: MqttRelayClient | null = null;
   private relayBrokerIdx = 0;
-  private relayPeersLastSeen = new Map<string, number>();
+  private peerLastSeen = new Map<string, number>();
   private hostLastSeen = 0;
   private lastSnapReceivedAt = 0;
 
-  // Anti-desync sequence guards & smart input delta throttling
+  // Dual-rate snapshot cadence: 30Hz on UDP P2P, 16Hz on WSS Relay fallback!
   private snapSeq = 0;
+  private lastRelaySnapAt = 0;
   private lastSnapSeq = 0;
   private inputSeq = 0;
   private lastInputSeqByPeer = new Map<string, number>();
@@ -121,6 +131,7 @@ export class NetworkManager {
   private heartbeatTimer: number | null = null;
   private isIntentionalDisconnect = false;
   private unloadHandler: (() => void) | null = null;
+  private visibilityHandler: (() => void) | null = null;
 
   private lobbyPlayers: LobbyPlayer[] = [];
   private settings: RoomSettings = {
@@ -141,16 +152,15 @@ export class NetworkManager {
     return this.settings;
   }
 
-  /** Adaptive snapshot interval: keeps bandwidth lean and lag-free with 5–8 players! */
+  /**
+   * Adaptive Host tick cadence:
+   * - 30 Hz for direct UDP WebRTC P2P guests (buttery smooth, zero head-of-line blocking!)
+   * - 16 Hz for WSS Relay fallback guests (automatically throttled inside broadcastSnapshot)
+   */
   public getSnapshotInterval(phase: string): number {
-    if (phase === 'lobby') return 1 / 12;
-    const remoteGuests = this.handshakedPeers.size;
-    if (remoteGuests === 0) return 1 / 12;
-    const anyOnRelay = this.hasRelayGuests();
-    if (anyOnRelay) {
-      return remoteGuests >= 5 ? 1 / 14 : 1 / 16;
-    }
-    return remoteGuests >= 5 ? 1 / 16 : 1 / 20;
+    if (phase === 'lobby') return 1 / 15;
+    if (this.handshakedPeers.size === 0) return 1 / 15;
+    return this.hasP2PGuests() ? 1 / 30 : 1 / 16;
   }
 
   public getNetStats(): NetStats {
@@ -158,27 +168,34 @@ export class NetworkManager {
       return { transport: 'local', pingMs: 0, sendHz: 0, guestCount: 0 };
     }
     if (this.role === 'host') {
-      const anyRelay = this.hasRelayGuests();
-      const hz = Math.round(1 / this.getSnapshotInterval('playing'));
+      const hasP2p = this.hasP2PGuests();
+      const anyRelay = this.hasRelayOnlyGuests();
       return {
-        transport: this.handshakedPeers.size === 0 ? 'local' : anyRelay ? 'relay' : 'p2p',
+        transport:
+          this.handshakedPeers.size === 0 ? 'local' : hasP2p && !anyRelay ? 'p2p' : hasP2p ? 'p2p' : 'relay',
         pingMs: 0,
-        sendHz: hz,
+        sendHz: Math.round(1 / this.getSnapshotInterval('playing')),
         guestCount: this.handshakedPeers.size,
       };
     }
     return {
-      transport: this.hostConn?.open ? 'p2p' : 'relay',
+      transport: this.hostLink?.isFastOpen ? 'p2p' : 'relay',
       pingMs: this.pingMs,
-      sendHz: 20,
+      sendHz: this.hostLink?.isFastOpen ? 30 : 20,
       guestCount: Math.max(0, this.lobbyPlayers.length - 1),
     };
   }
 
-  private hasRelayGuests(): boolean {
+  private hasP2PGuests(): boolean {
     for (const peerId of this.handshakedPeers) {
-      const conn = this.guestConns.get(peerId);
-      if (!conn || !conn.open) return true;
+      if (this.guestLinks.get(peerId)?.isFastOpen) return true;
+    }
+    return false;
+  }
+
+  private hasRelayOnlyGuests(): boolean {
+    for (const peerId of this.handshakedPeers) {
+      if (!this.guestLinks.get(peerId)?.isFastOpen) return true;
     }
     return false;
   }
@@ -233,12 +250,26 @@ export class NetworkManager {
       }
     };
     window.addEventListener('beforeunload', this.unloadHandler);
+    this.visibilityHandler = () => {
+      if (document.visibilityState === 'visible' && !this.isIntentionalDisconnect && this.roomCode && this.roomCode !== 'SOLO') {
+        if (this.role === 'host' && (!this.relay || !this.relay.isReady)) {
+          this.scheduleHostRelayReconnect(this.roomCode, this.relayBrokerIdx);
+        } else if (this.role === 'guest') {
+          this.sendToHost({ type: 'resync_req' }, false);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', this.visibilityHandler);
   }
 
   private detachUnloadCleanup() {
     if (this.unloadHandler) {
       window.removeEventListener('beforeunload', this.unloadHandler);
       this.unloadHandler = null;
+    }
+    if (this.visibilityHandler) {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+      this.visibilityHandler = null;
     }
   }
 
@@ -264,9 +295,9 @@ export class NetworkManager {
   }
 
   /**
-   * Creates an Online Room with Dual-Layer Transport:
-   * - Races all WSS Relays in parallel (HiveMQ + EMQX) so room opens in ~1–2s on 100% of Wi-Fi/4G/CGNAT networks
-   * - Simultaneously opens PeerJS WebRTC P2P (with STUN + TURN) on the winning code for direct LAN speedups
+   * Creates an Online Room:
+   * - Races HiveMQ & EMQX WSS relays in parallel (~1.2–1.8s open)
+   * - Automatically upgrades every joining guest to native Unreliable-UDP WebRTC (`fastP2P.ts`) for 2–25ms latency!
    */
   public createOnlineRoom(name: string, species: AnimalSpecies) {
     this.disconnect();
@@ -276,15 +307,10 @@ export class NetworkManager {
     this.callbacks.onStatus('connecting', 'Đang tạo phòng online...');
 
     let roomOpened = false;
-    const failedBrokers = new Set<number>();
     const candidateRelays: MqttRelayClient[] = [];
     const candidateCodes = RELAY_BROKERS.map((_, idx) => generateRoomCode(idx));
 
-    const finalizeOpen = (
-      winningCode: string,
-      winningBrokerIdx: number,
-      winningRelay: MqttRelayClient | null
-    ) => {
+    const finalizeOpen = (winningCode: string, winningBrokerIdx: number, winningRelay: MqttRelayClient) => {
       if (roomOpened || this.isIntentionalDisconnect) return;
       roomOpened = true;
       if (this.connectTimer !== null) {
@@ -297,7 +323,7 @@ export class NetworkManager {
       this.relay = winningRelay;
       this.relayBrokerIdx = winningBrokerIdx;
       this.roomCode = winningCode;
-      this.localId = `${PEER_PREFIX}${winningCode}`;
+      this.localId = `host-${winningCode}`;
       this.lobbyPlayers = [
         {
           id: this.localId,
@@ -312,14 +338,6 @@ export class NetworkManager {
       ];
       this.attachUnloadCleanup();
       this.startHostHeartbeat(winningCode);
-      // Only create Host PeerJS if it wasn't already created as the fallback opener!
-      if (!this.peer) {
-        this.startHostPeer(winningCode, () => {});
-      }
-      // If we opened via PeerJS fallback while WSS brokers were briefly slow, quietly attach WSS Relay in background!
-      if (!winningRelay) {
-        this.scheduleHostRelayReconnect(winningCode, winningBrokerIdx);
-      }
       this.callbacks.onStatus(
         'connected',
         `Phòng ${winningCode} đã mở! Gửi mã hoặc Link Mời cho bạn bè.`
@@ -336,9 +354,10 @@ export class NetworkManager {
           'Không kết nối được máy chủ phòng. Kiểm tra lại Internet rồi thử lại!'
         );
       }
-    }, 10000);
+    }, 12000);
 
-    RELAY_BROKERS.forEach((brokerUrl, bIdx) => {
+    const launchHostBroker = (brokerUrl: string, bIdx: number, attempt = 0) => {
+      if (roomOpened || this.isIntentionalDisconnect) return;
       const code = candidateCodes[bIdx];
       const topics = this.roomTopics(code);
       const relay = new MqttRelayClient({
@@ -361,11 +380,11 @@ export class NetworkManager {
           try {
             const env = JSON.parse(payload) as RelayEnvelope;
             if (!env || !env.from || env.from === this.localId) return;
-            this.relayPeersLastSeen.set(env.from, Date.now());
+            this.peerLastSeen.set(env.from, Date.now());
             if (env.msg.type === 'leave') {
               this.removePeer(env.from);
             } else if (env.msg.type !== 'heartbeat') {
-              this.handleHostReceive(env.from, env.msg, null);
+              this.handleHostReceive(env.from, env.msg);
             }
           } catch {
             // ignore malformed packet
@@ -374,10 +393,9 @@ export class NetworkManager {
         onError: () => {
           if (this.isIntentionalDisconnect) return;
           if (!roomOpened) {
-            failedBrokers.add(bIdx);
-            if (failedBrokers.size >= RELAY_BROKERS.length) {
-              const fallbackCode = candidateCodes[0];
-              this.startHostPeer(fallbackCode, () => finalizeOpen(fallbackCode, 0, null));
+            // Rapid automatic retry on cold TLS drop so first click ALWAYS succeeds!
+            if (attempt < 3) {
+              window.setTimeout(() => launchHostBroker(brokerUrl, bIdx, attempt + 1), 300);
             }
             return;
           }
@@ -392,7 +410,9 @@ export class NetworkManager {
         },
       });
       candidateRelays.push(relay);
-    });
+    };
+
+    RELAY_BROKERS.forEach((brokerUrl, bIdx) => launchHostBroker(brokerUrl, bIdx, 0));
   }
 
   private scheduleHostRelayReconnect(code: string, bIdx: number) {
@@ -416,9 +436,9 @@ export class NetworkManager {
           try {
             const env = JSON.parse(payload) as RelayEnvelope;
             if (!env || !env.from || env.from === this.localId) return;
-            this.relayPeersLastSeen.set(env.from, Date.now());
+            this.peerLastSeen.set(env.from, Date.now());
             if (env.msg.type === 'leave') this.removePeer(env.from);
-            else if (env.msg.type !== 'heartbeat') this.handleHostReceive(env.from, env.msg, null);
+            else if (env.msg.type !== 'heartbeat') this.handleHostReceive(env.from, env.msg);
           } catch {
             // ignore
           }
@@ -435,66 +455,43 @@ export class NetworkManager {
         },
       });
       this.relay = relay;
-    }, 2000);
+    }, 450);
   }
 
-  private startHostPeer(code: string, onFallbackOpen: () => void) {
-    try {
-      const peer = new Peer(`${PEER_PREFIX}${code}`, PEER_CONFIG);
-      this.peer = peer;
-
-      peer.on('open', () => {
-        if (this.peer !== peer || this.isIntentionalDisconnect) return;
-        onFallbackOpen();
-      });
-
-      peer.on('disconnected', () => {
-        if (this.isIntentionalDisconnect || this.peer !== peer || peer.destroyed) return;
-        window.setTimeout(() => {
-          if (!this.isIntentionalDisconnect && this.peer === peer && !peer.destroyed) {
-            try {
-              peer.reconnect();
-            } catch {
-              // ignore
-            }
-          }
-        }, 2000);
-      });
-
-      peer.on('connection', (conn) => {
-        if (this.peer !== peer || this.isIntentionalDisconnect) return;
-        this.guestConns.set(conn.peer, conn);
-
-        conn.on('open', () => {
-          if (this.handshakedPeers.has(conn.peer)) {
-            this.sendLobbyTo(conn);
-          }
-        });
-
-        conn.on('data', (raw) => {
-          const msg = raw as NetMessage;
-          this.handleHostReceive(conn.peer, msg, conn);
-        });
-
-        const handleDrop = () => {
-          if (this.guestConns.get(conn.peer) !== conn) return;
-          this.guestConns.delete(conn.peer);
-          const lastRelay = this.relayPeersLastSeen.get(conn.peer) ?? 0;
-          if (Date.now() - lastRelay > 12000) {
-            this.removePeer(conn.peer);
-          }
-        };
-
-        conn.on('close', handleDrop);
-        conn.on('error', handleDrop);
-      });
-
-      peer.on('error', () => {
-        // Non-fatal: WSS Relay handles all clients seamlessly
-      });
-    } catch {
-      // Non-fatal
-    }
+  /** Host initiates native Unreliable-UDP WebRTC link to a newly joined Guest over WSS Relay */
+  private ensureHostP2PLink(peerId: string) {
+    if (this.guestLinks.has(peerId) || this.isIntentionalDisconnect) return;
+    const link = new FastP2PLink(peerId, true, {
+      onSignal: (remoteId, sig) => {
+        if (this.relay?.isReady && this.roomCode) {
+          const topics = this.roomTopics(this.roomCode);
+          this.relay.publish(
+            topics.fromHost,
+            JSON.stringify({ from: this.localId, to: remoteId, msg: { type: 'rtc', sig } })
+          );
+        }
+      },
+      onMessage: (remoteId, text) => {
+        if (this.isIntentionalDisconnect) return;
+        this.peerLastSeen.set(remoteId, Date.now());
+        try {
+          const msg = JSON.parse(text) as NetMessage;
+          this.handleHostReceive(remoteId, msg);
+        } catch {
+          // ignore
+        }
+      },
+      onFastOpen: () => {
+        // Immediately push current state over ultra-fast UDP channel!
+        this.callbacks.onResyncRequested?.();
+      },
+      onClose: (remoteId) => {
+        if (this.guestLinks.get(remoteId) === link) {
+          this.guestLinks.delete(remoteId);
+        }
+      },
+    });
+    this.guestLinks.set(peerId, link);
   }
 
   private startHostHeartbeat(code: string) {
@@ -509,12 +506,11 @@ export class NetworkManager {
           JSON.stringify({ from: this.localId, msg: { type: 'heartbeat' } })
         );
       }
-      // Prune WSS-only peers that closed their browser abruptly (>14s silent)
+      // Prune abruptly disconnected guests (>15s silent on BOTH P2P & Relay)
       for (const p of [...this.lobbyPlayers]) {
         if (p.id === this.localId || p.isBot) continue;
-        const p2pOpen = this.guestConns.get(p.id)?.open ?? false;
-        const lastRelay = this.relayPeersLastSeen.get(p.id) ?? 0;
-        if (!p2pOpen && lastRelay > 0 && now - lastRelay > 14000) {
+        const last = this.peerLastSeen.get(p.id) ?? 0;
+        if (last > 0 && now - last > 15000) {
           this.removePeer(p.id);
         }
       }
@@ -522,9 +518,13 @@ export class NetworkManager {
   }
 
   private removePeer(peerId: string) {
-    this.guestConns.delete(peerId);
+    const link = this.guestLinks.get(peerId);
+    if (link) {
+      this.guestLinks.delete(peerId);
+      link.close();
+    }
     this.handshakedPeers.delete(peerId);
-    this.relayPeersLastSeen.delete(peerId);
+    this.peerLastSeen.delete(peerId);
     this.lastInputSeqByPeer.delete(peerId);
     const existed = this.lobbyPlayers.some((p) => p.id === peerId);
     if (existed) {
@@ -535,7 +535,9 @@ export class NetworkManager {
   }
 
   /**
-   * Joins an Online Room by racing BOTH WSS Relay (instant, firewall-proof) and PeerJS WebRTC P2P!
+   * Joins an Online Room:
+   * - Connects instantly over WSS Relay matching the room code's broker (~1s)
+   * - Accepts Host's native Unreliable-UDP WebRTC Offer automatically -> upgrades to 2–25ms P2P!
    */
   public joinOnlineRoom(roomCodeInput: string, name: string, species: AnimalSpecies) {
     this.disconnect();
@@ -549,6 +551,7 @@ export class NetworkManager {
     this.role = 'guest';
     this.roomCode = code;
     this.localId = randomId('guest');
+    this.hostPeerId = `host-${code}`;
     this.relayBrokerIdx = brokerIndexForCode(code);
     this.hostLastSeen = Date.now();
     this.lastSnapReceivedAt = Date.now();
@@ -571,9 +574,41 @@ export class NetworkManager {
       if (this.isIntentionalDisconnect) return;
       this.hostLastSeen = Date.now();
 
+      if (msg.type === 'rtc') {
+        if (!this.hostLink) {
+          this.hostLink = new FastP2PLink(this.hostPeerId, false, {
+            onSignal: (_remoteId, sig) => {
+              if (this.relay?.isReady && this.roomCode) {
+                this.relay.publish(
+                  topics.toHost,
+                  JSON.stringify({ from: this.localId, msg: { type: 'rtc', sig } })
+                );
+              }
+            },
+            onMessage: (_remoteId, text) => {
+              if (this.isIntentionalDisconnect) return;
+              try {
+                handleFromHost(JSON.parse(text) as NetMessage);
+              } catch {
+                // ignore
+              }
+            },
+            onFastOpen: () => {
+              // Immediately measure direct UDP P2P ping!
+              this.sendToHost({ type: 'ping', ts: Date.now() }, false);
+            },
+            onClose: () => {
+              this.hostLink = null;
+            },
+          });
+        }
+        this.hostLink.handleSignal(msg.sig as RtcSignal);
+        return;
+      }
+
       if (msg.type === 'pong') {
         const rtt = Math.max(1, Math.min(999, Date.now() - msg.ts));
-        this.pingMs = this.pingMs === 0 ? rtt : Math.round(this.pingMs * 0.65 + rtt * 0.35);
+        this.pingMs = this.pingMs === 0 ? rtt : Math.round(this.pingMs * 0.6 + rtt * 0.4);
         return;
       }
 
@@ -599,7 +634,6 @@ export class NetworkManager {
       } else if (msg.type === 'psnap') {
         const pkt = msg.pkt as PackedSnapshot;
         if (!pkt || typeof pkt.s !== 'number') return;
-        // Strict monotonic sequence guard: reject out-of-order / duplicate packets from dual transport!
         if (pkt.s <= this.lastSnapSeq && !(pkt.s < 5 && this.lastSnapSeq > 20)) {
           return;
         }
@@ -615,19 +649,16 @@ export class NetworkManager {
     };
 
     const sendHello = () => {
-      const helloMsg: NetMessage = {
-        type: 'hello',
-        name: name.trim() || 'Người Chơi',
-        species,
-      };
       if (this.relay?.isReady) {
+        const helloMsg: NetMessage = {
+          type: 'hello',
+          name: name.trim() || 'Người Chơi',
+          species,
+        };
         this.relay.publish(
           topics.toHost,
           JSON.stringify({ from: this.localId, msg: helloMsg })
         );
-      }
-      if (this.hostConn?.open) {
-        this.safeSend(this.hostConn, helloMsg);
       }
     };
 
@@ -637,7 +668,7 @@ export class NetworkManager {
           `Không tìm thấy phòng "${code}" hoặc chủ phòng đã thoát. Kiểm tra lại mã phòng nhé!`
         );
       }
-    }, 12000);
+    }, 15000);
 
     this.helloRetryTimer = window.setInterval(() => {
       if (joinedLobby || this.isIntentionalDisconnect) {
@@ -648,9 +679,11 @@ export class NetworkManager {
         return;
       }
       sendHello();
-    }, 700);
+    }, 550);
 
+    // First-try bulletproof connect: rapid 250ms retry if broker drops cold TLS socket!
     const startGuestRelay = (bIdx: number) => {
+      if (this.isIntentionalDisconnect || this.role !== 'guest' || this.roomCode !== code) return;
       const relay = new MqttRelayClient({
         brokerUrl: RELAY_BROKERS[bIdx],
         clientId: `fbg_${code}_${Math.random().toString(36).slice(2, 8)}`,
@@ -660,9 +693,11 @@ export class NetworkManager {
           if (!joinedLobby) {
             this.callbacks.onStatus('connecting', `Đã kết nối máy chủ, đang gọi chủ phòng ${code}...`);
             sendHello();
+            window.setTimeout(() => {
+              if (!joinedLobby && !this.isIntentionalDisconnect) sendHello();
+            }, 280);
           } else {
-            // Reconnected mid-match -> ask Host for an immediate full sync!
-            this.sendToHost({ type: 'resync_req' });
+            this.sendToHost({ type: 'resync_req' }, false);
           }
         },
         onMessage: (_topic, payload) => {
@@ -680,59 +715,27 @@ export class NetworkManager {
         },
         onError: () => {
           if (this.relay !== relay || this.isIntentionalDisconnect) return;
+          const delay = joinedLobby ? 1200 : 250;
           this.reconnectTimer = window.setTimeout(() => {
             if (!this.isIntentionalDisconnect && this.role === 'guest' && this.roomCode === code) {
               startGuestRelay(bIdx);
             }
-          }, 1500);
+          }, delay);
         },
         onClose: () => {
           if (this.relay !== relay || this.isIntentionalDisconnect) return;
+          const delay = joinedLobby ? 900 : 250;
           this.reconnectTimer = window.setTimeout(() => {
             if (!this.isIntentionalDisconnect && this.role === 'guest' && this.roomCode === code) {
               startGuestRelay(bIdx);
             }
-          }, 1500);
+          }, delay);
         },
       });
       this.relay = relay;
     };
 
     startGuestRelay(this.relayBrokerIdx);
-
-    // Layer 1 (LAN / direct P2P booster): PeerJS WebRTC using the SAME localId!
-    try {
-      const peer = new Peer(this.localId, PEER_CONFIG);
-      this.peer = peer;
-
-      peer.on('open', () => {
-        if (this.peer !== peer || this.isIntentionalDisconnect) return;
-        const conn = peer.connect(`${PEER_PREFIX}${code}`, {
-          reliable: true,
-          serialization: 'json',
-        });
-        this.hostConn = conn;
-
-        conn.on('open', () => {
-          if (this.hostConn !== conn || this.isIntentionalDisconnect) return;
-          sendHello();
-        });
-
-        conn.on('data', (raw) => {
-          handleFromHost(raw as NetMessage);
-        });
-
-        conn.on('close', () => {
-          if (this.hostConn === conn) this.hostConn = null;
-        });
-      });
-
-      peer.on('error', () => {
-        // Non-fatal: WSS Relay carries the session cleanly
-      });
-    } catch {
-      // Non-fatal
-    }
   }
 
   private startGuestHeartbeat(code: string) {
@@ -741,101 +744,84 @@ export class NetworkManager {
     this.heartbeatTimer = window.setInterval(() => {
       if (this.role !== 'guest' || this.isIntentionalDisconnect) return;
       const now = Date.now();
-      // Measure real RTT ping + act as keepalive!
-      this.sendToHost({ type: 'ping', ts: now });
+      this.sendToHost({ type: 'ping', ts: now }, false);
 
-      // If no snapshot arrived for > 2.2s while connected, request immediate resync!
-      if (now - this.lastSnapReceivedAt > 2200) {
-        this.sendToHost({ type: 'resync_req' });
+      if (now - this.lastSnapReceivedAt > 2000) {
+        this.sendToHost({ type: 'resync_req' }, false);
       }
 
-      if (this.relay?.isReady && this.hostConn?.open) {
-        // Keep relay session aware of guest presence even while playing over P2P
+      if (this.relay?.isReady && this.hostLink?.isFastOpen) {
         this.relay.publish(
           topics.toHost,
           JSON.stringify({ from: this.localId, msg: { type: 'heartbeat' } })
         );
       }
 
-      if (!this.hostConn?.open && now - this.hostLastSeen > 18000) {
+      if (!this.hostLink?.isFastOpen && now - this.hostLastSeen > 18000) {
         this.disconnect();
         this.callbacks.onStatus('error', 'Mất kết nối tới chủ phòng (chủ phòng đã thoát).');
       }
-    }, 2800);
+    }, 2400);
   }
 
-  private sendToHost(msg: NetMessage, ephemeral = false) {
-    if (this.hostConn?.open) {
-      if (ephemeral) {
-        const dc = (this.hostConn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
-        if (dc && dc.bufferedAmount > 8192) return;
+  private sendToHost(msg: NetMessage, ephemeral = false, forceReliableP2P = false) {
+    const rawMsg = JSON.stringify(msg);
+    // Layer 1: Direct Native WebRTC (Fast UDP for inputs, Ordered Ctrl for actions/lobby!)
+    if (this.hostLink) {
+      if (ephemeral && !forceReliableP2P && this.hostLink.isFastOpen) {
+        this.hostLink.sendFast(rawMsg);
+        return;
       }
-      this.safeSend(this.hostConn, msg);
-    } else if (this.relay?.isReady && this.roomCode) {
+      if (this.hostLink.isCtrlOpen || this.hostLink.isFastOpen) {
+        if (this.hostLink.sendCtrl(rawMsg)) return;
+      }
+    }
+    // Layer 2: WSS MQTT Relay Fallback
+    if (this.relay?.isReady && this.roomCode) {
       const topics = this.roomTopics(this.roomCode);
-      const raw = JSON.stringify({ from: this.localId, msg });
-      if (ephemeral) this.relay.publishIfClear(topics.toHost, raw, 8192);
-      else this.relay.publish(topics.toHost, raw);
+      const envRaw = JSON.stringify({ from: this.localId, msg });
+      if (ephemeral) this.relay.publishIfClear(topics.toHost, envRaw, 8192);
+      else this.relay.publish(topics.toHost, envRaw);
     }
   }
 
-  private safeSend(conn: DataConnection, msg: NetMessage, checkBackpressure = false) {
-    if (!conn.open) return;
-    if (checkBackpressure) {
-      const dc = (conn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
-      if (dc && dc.bufferedAmount > 12288) return;
+  private sendToGuest(peerId: string, msg: NetMessage, reliable = true) {
+    const link = this.guestLinks.get(peerId);
+    if (link) {
+      const raw = JSON.stringify(msg);
+      if (reliable ? link.sendCtrl(raw) : link.sendFast(raw)) return;
     }
-    try {
-      conn.send(msg);
-    } catch {
-      // ignore transient channel error
+    if (this.relay?.isReady && this.roomCode) {
+      const topics = this.roomTopics(this.roomCode);
+      this.relay.publish(
+        topics.fromHost,
+        JSON.stringify({ from: this.localId, to: peerId, msg })
+      );
     }
   }
 
-  private sendLobbyTo(conn: DataConnection) {
-    this.safeSend(conn, {
-      type: 'lobby_state',
-      players: this.lobbyPlayers.map((p) => ({ ...p })),
-      settings: { ...this.settings },
-      roomCode: this.roomCode,
-    });
-  }
+  private handleHostReceive(peerId: string, msg: NetMessage) {
+    if (msg.type === 'rtc') {
+      const link = this.guestLinks.get(peerId);
+      if (link) link.handleSignal(msg.sig as RtcSignal);
+      return;
+    }
 
-  private handleHostReceive(peerId: string, msg: NetMessage, conn: DataConnection | null) {
     if (msg.type === 'ping') {
-      const pong: NetMessage = { type: 'pong', ts: msg.ts };
-      if (conn?.open) {
-        this.safeSend(conn, pong);
-      } else if (this.relay?.isReady && this.roomCode) {
-        const topics = this.roomTopics(this.roomCode);
-        this.relay.publish(
-          topics.fromHost,
-          JSON.stringify({ from: this.localId, to: peerId, msg: pong })
-        );
-      }
+      this.sendToGuest(peerId, { type: 'pong', ts: msg.ts }, true);
       return;
     }
 
     if (msg.type === 'resync_req') {
-      if (conn?.open) this.sendLobbyTo(conn);
-      else this.emitLobby();
+      this.emitLobby();
       this.callbacks.onResyncRequested?.();
       return;
     }
 
     if (msg.type === 'hello') {
-      if (conn) this.guestConns.set(peerId, conn);
       const existing = this.lobbyPlayers.find((p) => p.id === peerId);
       if (!existing && this.lobbyPlayers.length >= 8) {
-        const kickMsg: NetMessage = { type: 'kick', reason: 'Phòng đã đầy (tối đa 8 người)!' };
-        if (conn) this.safeSend(conn, kickMsg);
-        else if (this.relay?.isReady && this.roomCode) {
-          const topics = this.roomTopics(this.roomCode);
-          this.relay.publish(
-            topics.fromHost,
-            JSON.stringify({ from: this.localId, to: peerId, msg: kickMsg })
-          );
-        }
+        this.sendToGuest(peerId, { type: 'kick', reason: 'Phòng đã đầy (tối đa 8 người)!' }, true);
         return;
       }
 
@@ -855,8 +841,9 @@ export class NetworkManager {
         });
       }
       this.emitLobby();
-      if (conn) this.sendLobbyTo(conn);
       this.callbacks.onResyncRequested?.();
+      // Immediately start native Unreliable-UDP WebRTC handshake over our already-open WSS Relay!
+      this.ensureHostP2PLink(peerId);
     } else if (msg.type === 'update_profile') {
       const p = this.lobbyPlayers.find((o) => o.id === peerId);
       if (p) {
@@ -866,6 +853,12 @@ export class NetworkManager {
         if (msg.ready !== undefined) p.ready = msg.ready;
         this.emitLobby();
       }
+    } else if (msg.type === 'pinput') {
+      const { seq, input } = unpackInputTuple(msg.d);
+      const prev = this.lastInputSeqByPeer.get(peerId) ?? 0;
+      if (seq <= prev && !(seq < 5 && prev > 20)) return;
+      this.lastInputSeqByPeer.set(peerId, seq);
+      this.callbacks.onPeerInput(peerId, input);
     } else if (msg.type === 'input') {
       if (typeof msg.seq === 'number') {
         const prev = this.lastInputSeqByPeer.get(peerId) ?? 0;
@@ -892,7 +885,7 @@ export class NetworkManager {
         this.emitLobby();
       }
     } else if (this.role === 'guest') {
-      this.sendToHost({ type: 'update_profile', ...patch });
+      this.sendToHost({ type: 'update_profile', ...patch }, false);
     }
   }
 
@@ -903,10 +896,10 @@ export class NetworkManager {
   }
 
   /**
-   * Smart Guest Input Transmission:
-   * - Instant 0ms flush on action edges (jump/punch/grab/dash/specThrow) or sharp direction change
-   * - 20 Hz while actively moving
-   * - 3 Hz keepalive when idle -> cuts 8-player broker traffic by ~70%!
+   * Ultra-Lean Compact Guest Input (~32 bytes!):
+   * - Instant 0ms reliable delivery on action edges (Jump / Punch / Grab / Dash)
+   * - 30 Hz on P2P UDP / 20 Hz on WSS Relay while moving
+   * - 3 Hz keepalive when idle
    */
   public sendInput(input: PlayerInput) {
     if (this.role !== 'guest') return;
@@ -939,8 +932,8 @@ export class NetworkManager {
 
     const moveChanged =
       !prev ||
-      Math.abs(clean.moveX - prev.moveX) > 0.06 ||
-      Math.abs(clean.moveZ - prev.moveZ) > 0.06 ||
+      Math.abs(clean.moveX - prev.moveX) > 0.05 ||
+      Math.abs(clean.moveZ - prev.moveZ) > 0.05 ||
       clean.jump !== prev.jump ||
       clean.punch !== prev.punch ||
       clean.grab !== prev.grab ||
@@ -955,19 +948,21 @@ export class NetworkManager {
       !clean.dash &&
       !clean.specThrow;
 
+    const isP2p = Boolean(this.hostLink?.isFastOpen);
+    const activeMinMs = isP2p ? 32 : 48;
     const elapsed = now - this.lastInputSentAt;
-    // Decide whether to transmit right now
+
     if (!actionEdge) {
       if (isIdle && !moveChanged && elapsed < 320) return;
-      if (!isIdle && !moveChanged && elapsed < 52) return;
-      if (moveChanged && elapsed < 35) return;
+      if (!isIdle && !moveChanged && elapsed < activeMinMs) return;
+      if (moveChanged && elapsed < (isP2p ? 22 : 34)) return;
     }
 
     this.lastSentInput = clean;
     this.lastInputSentAt = now;
-    const msg: NetMessage = { type: 'input', seq: ++this.inputSeq, input: clean };
-    // Never drop action edges on backpressure!
-    this.sendToHost(msg, !actionEdge);
+    const msg: NetMessage = { type: 'pinput', d: packInputTuple(++this.inputSeq, clean) };
+    // Action edges go over reliable ctrl channel so taps NEVER get lost on UDP!
+    this.sendToHost(msg, !actionEdge, actionEdge);
   }
 
   public broadcastSnapshot(snapshot: MatchSnapshot, forceReliable = false) {
@@ -976,26 +971,29 @@ export class NetworkManager {
 
     const pkt = packSnapshot(snapshot, ++this.snapSeq);
     const msg: NetMessage = { type: 'psnap', pkt };
+    const rawMsg = JSON.stringify(msg);
 
-    // 1. Direct WebRTC P2P for peers with open data channels (with backpressure guard)
+    // 1. Direct Unreliable-UDP WebRTC at FULL 30 Hz (zero head-of-line blocking!)
     let needsRelay = false;
     for (const peerId of this.handshakedPeers) {
-      const conn = this.guestConns.get(peerId);
-      if (conn?.open) {
-        this.safeSend(conn, msg, !forceReliable);
+      const link = this.guestLinks.get(peerId);
+      if (link?.isFastOpen) {
+        if (forceReliable) link.sendCtrl(rawMsg);
+        else link.sendFast(rawMsg, 12288);
       } else {
         needsRelay = true;
       }
     }
 
-    // 2. Single 1-to-many ultra-compact (~1 KB) broadcast over WSS Relay for all NAT/4G/firewall guests
+    // 2. Single 1-to-many broadcast over WSS Relay (paced at ~16 Hz to prevent broker congestion!)
     if (needsRelay && this.relay?.isReady && this.roomCode) {
-      const topics = this.roomTopics(this.roomCode);
-      const raw = JSON.stringify({ from: this.localId, msg });
-      if (forceReliable) {
-        this.relay.publish(topics.snap, raw);
-      } else {
-        this.relay.publishIfClear(topics.snap, raw, 10240);
+      const now = performance.now();
+      if (forceReliable || now - this.lastRelaySnapAt >= 60) {
+        this.lastRelaySnapAt = now;
+        const topics = this.roomTopics(this.roomCode);
+        const envRaw = JSON.stringify({ from: this.localId, msg });
+        if (forceReliable) this.relay.publish(topics.snap, envRaw);
+        else this.relay.publishIfClear(topics.snap, envRaw, 10240);
       }
     }
   }
@@ -1012,8 +1010,9 @@ export class NetworkManager {
         settings: settingsCopy,
         roomCode: this.roomCode,
       };
-      for (const conn of this.guestConns.values()) {
-        if (conn.open) this.safeSend(conn, msg);
+      const rawMsg = JSON.stringify(msg);
+      for (const link of this.guestLinks.values()) {
+        link.sendCtrl(rawMsg);
       }
       if (this.relay?.isReady) {
         const topics = this.roomTopics(this.roomCode);
@@ -1050,34 +1049,19 @@ export class NetworkManager {
       this.relay = null;
     }
 
-    for (const conn of this.guestConns.values()) {
-      try {
-        conn.close();
-      } catch {
-        // ignore
-      }
+    for (const link of this.guestLinks.values()) {
+      link.close();
     }
-    this.guestConns.clear();
+    this.guestLinks.clear();
+    if (this.hostLink) {
+      this.hostLink.close();
+      this.hostLink = null;
+    }
+
     this.handshakedPeers.clear();
-    this.relayPeersLastSeen.clear();
+    this.peerLastSeen.clear();
     this.lastInputSeqByPeer.clear();
 
-    if (this.hostConn) {
-      try {
-        this.hostConn.close();
-      } catch {
-        // ignore
-      }
-      this.hostConn = null;
-    }
-    if (this.peer) {
-      try {
-        this.peer.destroy();
-      } catch {
-        // ignore
-      }
-      this.peer = null;
-    }
     this.role = 'none';
     this.roomCode = '';
     this.lobbyPlayers = [];
