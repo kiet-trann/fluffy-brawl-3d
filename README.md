@@ -15,6 +15,7 @@
   <img src="https://img.shields.io/badge/Engine-Three.js_+_cannon--es-56734D?style=flat-square&labelColor=0D0D0D" alt="Three.js + cannon-es" />
   <img src="https://img.shields.io/badge/Transport-WebRTC_P2P_+_WSS_Relay-4A6B8A?style=flat-square&labelColor=0D0D0D" alt="Dual-Layer Transport" />
   <img src="https://img.shields.io/badge/Stack-React_19_+_TypeScript_+_Vite_8-0D0D0D?style=flat-square&labelColor=D07A3A" alt="React 19 + TypeScript + Vite 8" />
+  <a href="https://github.com/kiet-trann"><img src="https://img.shields.io/badge/Author-Kiet_Tran_%28@kiet--trann%29-0D0D0D?style=flat-square&labelColor=F6F6F6" alt="Author Kiet Tran" /></a>
 </p>
 
 <p>
@@ -24,7 +25,8 @@
   <a href="#cơ-chế-chiến-đấu">Cơ chế chiến đấu</a> •
   <a href="#điều-khiển">Điều khiển</a> •
   <a href="#kiến-trúc-kỹ-thuật">Kiến trúc</a> •
-  <a href="#khởi-chạy--triển-khai">Triển khai</a>
+  <a href="#khởi-chạy--triển-khai">Triển khai</a> •
+  <a href="#tác-giả--bản-quyền">Bản quyền</a>
 </p>
 
 <br />
@@ -231,6 +233,20 @@ fluffy-brawl-3d/
 
 ---
 
+## Tác giả & Bản quyền
+
+| Thông tin | Chi tiết |
+| :--- | :--- |
+| **Tác giả / Chủ sở hữu** | **Kiet Tran** ([@kiet-trann](https://github.com/kiet-trann)) |
+| **Liên hệ** | [kiettuantranle@gmail.com](mailto:kiettuantranle@gmail.com) |
+| **Live Demo** | [https://fluffy-brawl-3d.vercel.app/](https://fluffy-brawl-3d.vercel.app/) |
+| **Repository** | [https://github.com/kiet-trann/fluffy-brawl-3d](https://github.com/kiet-trann/fluffy-brawl-3d) |
+
+> **Copyright © 2026 Kiet Tran ([@kiet-trann](https://github.com/kiet-trann)). All Rights Reserved.**  
+> Toàn bộ mã nguồn, ý tưởng triển khai và tài nguyên trong dự án **Fluffy Brawl 3D** thuộc quyền sở hữu của tác giả. Không sao chép, phân phối lại hoặc sử dụng cho mục đích thương mại khi chưa có sự đồng ý bằng văn bản của tác giả.
+
+---
+
 <div align="center">
-  <sub><strong>FLUFFY BRAWL 3D</strong> · Designed with the <em>Plushie Box Archive</em> visual system · Built for chaotic couch & roommate nights.</sub>
+  <sub><strong>© 2026 Kiet Tran (@kiet-trann)</strong> · <strong>FLUFFY BRAWL 3D</strong> · Designed with the <em>Plushie Box Archive</em> visual system.</sub>
 </div>
