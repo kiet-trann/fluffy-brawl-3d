@@ -242,14 +242,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           {/* Dynamic Hazard Alert Pills */}
           {snapshot.steamVentWarning && (
-            <div className="ui-surface px-4 py-1.5 rounded-full bg-gradient-to-r from-rose-600 to-orange-500 text-white border border-white/40 shadow-lg font-display text-base font-extrabold uppercase tracking-wide flex items-center gap-1.5 animate-elastic">
+            <div className="ui-surface px-4 py-1.5 rounded-full bg-gradient-to-r from-rose-600 to-orange-500 text-white border border-white/40 shadow-lg font-display text-base font-extrabold uppercase tracking-wide flex items-center gap-1.5 animate-banner-in">
               <Flame className="w-4 h-4 shrink-0" />
               <span>Van hơi nước sắp phun — Tránh xa!</span>
             </div>
           )}
           {snapshot.mapId === 'iceberg' &&
             snapshot.iceTiles.some((t) => t.state === 'shaking') && (
-              <div className="ui-surface px-4 py-1.5 rounded-full bg-gradient-to-r from-sky-600 to-indigo-600 text-white border border-white/40 shadow-lg font-display text-base font-extrabold uppercase tracking-wide flex items-center gap-1.5 animate-elastic">
+              <div className="ui-surface px-4 py-1.5 rounded-full bg-gradient-to-r from-sky-600 to-indigo-600 text-white border border-white/40 shadow-lg font-display text-base font-extrabold uppercase tracking-wide flex items-center gap-1.5 animate-banner-in">
                 <Snowflake className="w-4 h-4 shrink-0" />
                 <span>Tảng băng đỏ sắp rơi — Chạy vào trong!</span>
               </div>
@@ -262,7 +262,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* ACTIVE STRUGGLE / COUNTER-BREAKOUT PROMPT WHEN GRABBED */}
       {me && me.alive && me.grabbedById && snapshot.phase !== 'match_over' && (
-        <div className="mt-4 mb-auto flex flex-col items-center animate-elastic">
+        <div className="mt-4 mb-auto flex flex-col items-center animate-banner-in">
           <div className="ui-surface party-hud-dark px-5 py-3 w-[340px] max-w-[92vw] space-y-2 border-amber-400/70">
             <div className="flex items-center justify-between gap-2">
               <span className="font-display text-lg font-extrabold uppercase tracking-wide text-amber-300 leading-none flex items-center gap-1.5">
@@ -297,11 +297,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* UPPER-CENTER ELASTIC COUNTDOWN / ROUND BANNER */}
+      {/* UPPER-CENTER COUNTDOWN / ROUND BANNER */}
       {snapshot.bannerText &&
         snapshot.phase !== 'match_over' &&
         !(me && me.alive && me.grabbedById) && (
-          <div className="mt-5 mb-auto flex flex-col items-center text-center animate-elastic">
+          <div className="mt-5 mb-auto flex flex-col items-center text-center animate-banner-in">
             <div className="inline-flex items-center gap-3 party-hud-dark rounded-full px-6 py-2.5 border-white/30">
               <span
                 className="font-display text-4xl md:text-5xl font-extrabold uppercase tracking-wide leading-none drop-shadow-sm"
@@ -342,7 +342,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             ))}
           </div>
 
-          <div className="relative ui-surface party-panel w-full max-w-xl p-5 md:p-6 space-y-5 animate-elastic overflow-hidden">
+          <div className="relative ui-surface party-panel w-full max-w-xl p-5 md:p-6 space-y-5 animate-banner-in overflow-hidden">
             {/* Subtle Radiant Sunburst Behind Podium Header */}
             <div
               className="pointer-events-none absolute -top-28 left-1/2 -translate-x-1/2 w-[420px] h-[420px] opacity-20 animate-sunburst"
@@ -409,8 +409,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
                     {/* Podium Pedestal Step */}
                     <div
-                      className={`w-full ${heightClass} rounded-t-2xl flex flex-col items-center justify-center shadow-inner border-t-2 border-white/60`}
-                      style={{ background: medalBg }}
+                      className={`w-full ${heightClass} rounded-t-2xl flex flex-col items-center justify-center ring-1 ring-inset ring-white/40`}
+                      style={{
+                        background: medalBg,
+                        boxShadow: 'inset 0 2px 6px rgba(255, 255, 255, 0.45)',
+                      }}
                     >
                       <span className="font-display text-2xl md:text-3xl font-extrabold text-white drop-shadow-sm">
                         #{rank}
@@ -537,9 +540,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 {/* Primary Health (HP) Segmented Glossy Bar */}
                 <div className="space-y-2 pt-2 border-t border-slate-200/80">
                   <div>
-                    <div className="flex justify-between items-center font-mono-spec text-[10px] font-extrabold text-slate-700 mb-1">
+                    <div className="flex justify-between items-center font-mono-spec text-[11px] font-extrabold text-slate-800 mb-1">
                       <span className="flex items-center gap-1">
-                        <Heart className="w-3 h-3 text-rose-500 fill-rose-500" />
+                        <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
                         MÁU (HP)
                       </span>
                       <span>{Math.round(me.hp)} / 100</span>
@@ -569,7 +572,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   {/* Stamina & KO Precision Bars */}
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <div className="flex justify-between font-mono-spec text-[10px] font-extrabold text-slate-600 mb-1">
+                      <div className="flex justify-between font-mono-spec text-[11px] font-extrabold text-slate-700 mb-1">
                         <span>THỂ LỰC</span>
                         <span>{Math.round(me.stamina)}%</span>
                       </div>
@@ -590,7 +593,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     </div>
 
                     <div>
-                      <div className="flex justify-between font-mono-spec text-[10px] font-extrabold text-slate-600 mb-1">
+                      <div className="flex justify-between font-mono-spec text-[11px] font-extrabold text-slate-700 mb-1">
                         <span>CHOÁNG KO</span>
                         <span>{Math.round(me.koDamage)}%</span>
                       </div>

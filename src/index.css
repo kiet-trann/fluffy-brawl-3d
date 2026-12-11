@@ -5,31 +5,31 @@
   --hero-accent: #F59E0B;
   --hero-deep: #EA580C;
   --hero-soft: #FFF7ED;
-  --hero-glow: rgba(245, 158, 11, 0.34);
+  --hero-glow: rgba(245, 158, 11, 0.32);
 
   /* AAA Party Game — Sunlit Toy-Porcelain & Broadcast Tokens */
   --party-ink: #0F172A;
-  --party-ink-muted: #475569;
-  --party-porcelain: rgba(255, 255, 255, 0.9);
-  --party-porcelain-strong: rgba(255, 255, 255, 0.96);
-  --party-navy: rgba(15, 23, 42, 0.84);
-  --party-navy-solid: #0F172A;
-  --party-border-light: rgba(255, 255, 255, 0.95);
-  --party-border-subtle: rgba(15, 23, 42, 0.12);
+  --party-ink-muted: #334155;
+  --party-porcelain: rgba(255, 255, 255, 0.92);
+  --party-navy: rgba(15, 23, 42, 0.86);
+  --party-border-light: rgba(255, 255, 255, 0.96);
 
-  /* Soft Multi-Layer Toy-Glass Elevation (zero flat hard-offset shadows) */
+  /* Exponential Motion Curve (smooth deceleration, zero tacky overshoot) */
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Soft Multi-Layer Toy-Glass Elevation */
   --shadow-porcelain:
     0 18px 42px rgba(15, 23, 42, 0.2),
     0 4px 12px rgba(15, 23, 42, 0.1),
-    inset 0 2px 0 rgba(255, 255, 255, 0.95);
+    inset 0 1px 2px rgba(255, 255, 255, 0.92);
   --shadow-pill:
     0 8px 20px rgba(15, 23, 42, 0.16),
     0 2px 6px rgba(15, 23, 42, 0.08),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+    inset 0 1px 2px rgba(255, 255, 255, 0.92);
   --shadow-hud-dark:
     0 14px 34px rgba(2, 6, 23, 0.34),
     0 4px 10px rgba(2, 6, 23, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    inset 0 1px 2px rgba(255, 255, 255, 0.14);
 }
 
 @layer base {
@@ -41,6 +41,7 @@
     user-select: none;
     color: var(--party-ink);
     caret-color: var(--hero-deep);
+    text-underline-offset: 3px;
   }
 
   h1,
@@ -91,11 +92,11 @@
 .party-panel {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(248, 250, 252, 0.88) 100%
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(248, 250, 252, 0.9) 100%
   );
-  backdrop-filter: blur(18px) saturate(1.25);
-  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
   border: 1.5px solid var(--party-border-light);
   border-radius: 24px;
   color: var(--party-ink);
@@ -106,8 +107,8 @@
 .party-pill {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(241, 245, 249, 0.88) 100%
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(241, 245, 249, 0.9) 100%
   );
   backdrop-filter: blur(14px) saturate(1.2);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
@@ -121,50 +122,49 @@
 .party-hud-dark {
   background: linear-gradient(
     180deg,
-    rgba(30, 41, 59, 0.88) 0%,
-    rgba(15, 23, 42, 0.92) 100%
+    rgba(30, 41, 59, 0.9) 0%,
+    rgba(15, 23, 42, 0.94) 100%
   );
-  backdrop-filter: blur(16px) saturate(1.25);
-  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
   border: 1.5px solid rgba(255, 255, 255, 0.18);
   border-radius: 20px;
   color: #f8fafc;
   box-shadow: var(--shadow-hud-dark);
 }
 
-/* Hero Floating Title Emblem Stroke (Sunlit Toy Pop) */
+/* Hero Floating Title Emblem (high contrast over sunlit golden horizon & ocean) */
 .party-logo-text {
   color: #ffffff;
   text-shadow:
-    0 2px 0 rgba(15, 23, 42, 0.82),
-    0 6px 18px rgba(15, 23, 42, 0.34),
-    0 0 26px var(--hero-glow);
+    0 2px 3px rgba(15, 23, 42, 0.85),
+    0 5px 16px rgba(15, 23, 42, 0.45);
 }
 
-/* Tactile Springy Toy Buttons */
+/* Tactile Toy Buttons — Smooth Exponential Deceleration */
 .party-btn {
   position: relative;
   overflow: hidden;
   border-radius: 16px;
   transition:
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 0.2s ease,
+    transform 0.22s var(--ease-expo),
+    box-shadow 0.22s ease,
     filter 0.16s ease,
     background-color 0.16s ease;
 }
 
 .party-btn:hover:not(:disabled) {
-  transform: translateY(-2px) scale(1.012);
+  transform: translateY(-2px);
   filter: brightness(1.03);
 }
 
 .party-btn:active:not(:disabled) {
-  transform: translateY(1px) scale(0.985);
+  transform: translateY(1px) scale(0.99);
 }
 
 .party-btn:disabled {
-  background: #cbd5e1 !important;
-  color: #475569 !important;
+  background: #e2e8f0 !important;
+  color: #334155 !important;
   border-color: #94a3b8 !important;
   box-shadow: none !important;
   cursor: not-allowed;
@@ -175,21 +175,21 @@
 .party-btn-hero {
   background: linear-gradient(180deg, var(--hero-accent) 0%, var(--hero-deep) 100%);
   color: #ffffff;
-  border: 1.5px solid rgba(255, 255, 255, 0.48);
-  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.28);
+  border: 1.5px solid rgba(255, 255, 255, 0.46);
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.3);
   box-shadow:
     0 12px 24px var(--hero-glow),
     0 3px 8px rgba(15, 23, 42, 0.18),
-    inset 0 2px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -3px 0 rgba(15, 23, 42, 0.18);
+    inset 0 1px 3px rgba(255, 255, 255, 0.42),
+    inset 0 -2px 5px rgba(15, 23, 42, 0.2);
 }
 
 .party-btn-hero:hover:not(:disabled) {
   box-shadow:
     0 16px 30px var(--hero-glow),
     0 6px 14px rgba(15, 23, 42, 0.2),
-    inset 0 2px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -3px 0 rgba(15, 23, 42, 0.18);
+    inset 0 1px 3px rgba(255, 255, 255, 0.5),
+    inset 0 -2px 5px rgba(15, 23, 42, 0.2);
 }
 
 /* Vibrant Emerald Solo/Start CTA */
@@ -199,10 +199,10 @@
   border: 1.5px solid rgba(255, 255, 255, 0.42);
   text-shadow: 0 1px 2px rgba(6, 78, 59, 0.35);
   box-shadow:
-    0 10px 22px rgba(16, 185, 129, 0.32),
+    0 10px 22px rgba(16, 185, 129, 0.3),
     0 3px 8px rgba(15, 23, 42, 0.16),
-    inset 0 2px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -3px 0 rgba(6, 78, 59, 0.22);
+    inset 0 1px 3px rgba(255, 255, 255, 0.38),
+    inset 0 -2px 5px rgba(6, 78, 59, 0.24);
 }
 
 /* Deep Broadcast Navy Button */
@@ -211,9 +211,9 @@
   color: #ffffff;
   border: 1.5px solid rgba(255, 255, 255, 0.2);
   box-shadow:
-    0 10px 22px rgba(15, 23, 42, 0.28),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -3px 0 rgba(2, 6, 23, 0.35);
+    0 10px 22px rgba(15, 23, 42, 0.26),
+    inset 0 1px 2px rgba(255, 255, 255, 0.2),
+    inset 0 -2px 5px rgba(2, 6, 23, 0.34);
 }
 
 /* Glossy Porcelain Secondary Button */
@@ -223,8 +223,8 @@
   border: 1.5px solid rgba(15, 23, 42, 0.12);
   box-shadow:
     0 6px 14px rgba(15, 23, 42, 0.1),
-    inset 0 2px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -2px 0 rgba(15, 23, 42, 0.08);
+    inset 0 1px 2px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 3px rgba(15, 23, 42, 0.08);
 }
 
 /* Vibrant Coral Danger Button */
@@ -233,9 +233,9 @@
   color: #ffffff;
   border: 1.5px solid rgba(255, 255, 255, 0.36);
   box-shadow:
-    0 8px 18px rgba(220, 38, 38, 0.28),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -2.5px 0 rgba(127, 29, 29, 0.25);
+    0 8px 18px rgba(220, 38, 38, 0.26),
+    inset 0 1px 2px rgba(255, 255, 255, 0.34),
+    inset 0 -2px 4px rgba(127, 29, 29, 0.24);
 }
 
 /* Subtle Gloss Shimmer Sweep for Primary CTAs */
@@ -244,22 +244,22 @@
   position: absolute;
   top: -20%;
   left: -60%;
-  width: 42%;
+  width: 40%;
   height: 140%;
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.34) 50%,
+    rgba(255, 255, 255, 0.3) 50%,
     rgba(255, 255, 255, 0) 100%
   );
   transform: skewX(-22deg);
-  animation: sheenSweep 4.6s ease-in-out infinite;
+  animation: sheenSweep 4.8s ease-in-out infinite;
   pointer-events: none;
 }
 
 @keyframes sheenSweep {
   0%,
-  72% {
+  74% {
     left: -60%;
   }
   100% {
@@ -267,14 +267,14 @@
   }
 }
 
-/* Crisp Inputs with AA >= 4.5:1 Contrast */
+/* Crisp Inputs with AAA/AA Contrast */
 .party-input {
   background-color: #f8fafc;
   color: var(--party-ink);
-  border: 1.5px solid rgba(15, 23, 42, 0.16);
+  border: 1.5px solid rgba(15, 23, 42, 0.18);
   border-radius: 14px;
   box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.06);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
 .party-input::placeholder {
@@ -284,7 +284,7 @@
 
 .party-input:focus {
   background-color: #ffffff;
-  border-color: var(--hero-accent);
+  border-color: var(--hero-deep);
   box-shadow: 0 0 0 3px var(--hero-glow);
   outline: none;
 }
@@ -292,31 +292,31 @@
 /* Character Showcase Dock Tile */
 .plush-tile {
   position: relative;
-  border-radius: 20px;
+  border-radius: 18px;
   transition:
-    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform 0.24s var(--ease-expo),
     box-shadow 0.24s ease,
-    border-color 0.2s ease,
-    background-color 0.2s ease;
+    border-color 0.18s ease,
+    background-color 0.18s ease;
 }
 
 .plush-tile:hover {
-  transform: translateY(-4px) scale(1.03);
+  transform: translateY(-2px);
 }
 
 .plush-tile-active {
-  transform: translateY(-6px) scale(1.05);
+  transform: translateY(-3px);
 }
 
 .plush-tile-active:hover {
-  transform: translateY(-7px) scale(1.06);
+  transform: translateY(-4px);
 }
 
-/* Animations */
+/* Authored Entrance Animations (Exponential Ease-Out, No Bounce) */
 @keyframes partyPopIn {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
+    transform: translateY(10px) scale(0.98);
   }
   100% {
     opacity: 1;
@@ -325,26 +325,22 @@
 }
 
 .animate-party-in {
-  animation: partyPopIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: partyPopIn 0.32s var(--ease-expo) both;
 }
 
-@keyframes elasticBanner {
+@keyframes partyBannerIn {
   0% {
     opacity: 0;
-    transform: scale(0.76) translateY(-10px);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(1.04) translateY(0);
+    transform: translateY(-8px) scale(0.94);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
-.animate-elastic {
-  animation: elasticBanner 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+.animate-banner-in {
+  animation: partyBannerIn 0.26s var(--ease-expo) both;
 }
 
 @keyframes floatSlow {
@@ -353,12 +349,12 @@
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 }
 
 .animate-float-slow {
-  animation: floatSlow 2.8s ease-in-out infinite;
+  animation: floatSlow 3.2s ease-in-out infinite;
 }
 
 @keyframes spinSunburst {
@@ -371,7 +367,7 @@
 }
 
 .animate-sunburst {
-  animation: spinSunburst 24s linear infinite;
+  animation: spinSunburst 26s linear infinite;
 }
 
 @keyframes confettiFall {
@@ -386,7 +382,7 @@
     opacity: 1;
   }
   100% {
-    transform: translateY(108vh) translateX(36px) rotate(560deg);
+    transform: translateY(108vh) translateX(32px) rotate(540deg);
     opacity: 0;
   }
 }
@@ -404,7 +400,7 @@
   .plush-tile,
   .btn-sheen::after,
   .animate-party-in,
-  .animate-elastic,
+  .animate-banner-in,
   .animate-float-slow,
   .animate-sunburst,
   .confetti-piece {

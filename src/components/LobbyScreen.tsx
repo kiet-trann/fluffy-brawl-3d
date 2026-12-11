@@ -264,7 +264,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           )}
 
           {/* Horizontal Sculpted 6-Plushie Showcase Dock */}
-          <div className="ui-surface pointer-events-auto party-panel p-2 flex items-center gap-2">
+          <div className="ui-surface pointer-events-auto party-panel px-2.5 pt-2.5 pb-2 flex items-center gap-2">
             {ANIMALS.map((a) => {
               const active = activeSpecies === a.id;
               const aTheme = ANIMAL_THEME[a.id];
@@ -389,7 +389,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       2–8 NGƯỜI
                     </span>
                   </div>
-                  <p className="text-[11px] font-semibold text-slate-600 mt-0.5 truncate">
+                  <p
+                    className="text-[11px] font-bold mt-0.5 truncate"
+                    style={{ color: theme.badgeText, opacity: 0.85 }}
+                  >
                     {activeAnimal.tagline}
                   </p>
                   <div className="mt-2 flex items-center gap-2">
@@ -586,14 +589,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     )}
                   </div>
 
-                  {/* Player Pills */}
-                  <div className="space-y-1.5 max-h-28 overflow-y-auto party-scroll pr-1">
+                  {/* Player Rows (flat list inside porcelain panel — no nested cards!) */}
+                  <div className="divide-y divide-slate-200/80 border-t border-b border-slate-200/80 max-h-28 overflow-y-auto party-scroll">
                     {players.map((p) => {
                       const pTheme = ANIMAL_THEME[p.species];
                       return (
                         <div
                           key={p.id}
-                          className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 gap-2"
+                          className="flex items-center justify-between py-1.5 px-1 gap-2"
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <div
@@ -630,7 +633,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       );
                     })}
                     {settings.botCount > 0 && (
-                      <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900">
+                      <div className="flex items-center justify-between py-1.5 px-1 text-xs font-bold text-emerald-800">
                         <span className="flex items-center gap-1.5">
                           <Bot className="w-3.5 h-3.5 text-emerald-600" />+ {settings.botCount} Bot AI
                         </span>
@@ -678,7 +681,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     )}
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="divide-y divide-slate-200/75 border-t border-slate-200/75">
                     {MAPS.map((m) => {
                       const active = settings.mapId === m.id;
                       const vis = MAP_VISUALS[m.id];
@@ -688,15 +691,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           type="button"
                           disabled={!isHost}
                           onClick={() => onUpdateSettings({ mapId: m.id as MapId })}
-                          className={`w-full text-left rounded-2xl p-2.5 border-2 transition-all flex items-start gap-3 ${
-                            isHost ? 'cursor-pointer hover:-translate-y-0.5' : 'cursor-default'
-                          }`}
+                          className={`w-full text-left px-2.5 py-2.5 transition-colors flex items-start gap-3 first:mt-1 ${
+                            active ? 'rounded-2xl' : 'hover:bg-slate-50/90 rounded-xl'
+                          } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
                           style={{
-                            backgroundColor: active ? vis.softBg : '#FFFFFF',
-                            borderColor: active ? vis.accent : 'rgba(15, 23, 42, 0.08)',
-                            boxShadow: active
-                              ? `0 8px 20px ${vis.accent}2B`
-                              : '0 2px 6px rgba(15, 23, 42, 0.05)',
+                            backgroundColor: active ? vis.softBg : undefined,
+                            boxShadow: active ? `inset 0 0 0 1.5px ${vis.accent}` : undefined,
                           }}
                         >
                           <div
@@ -722,7 +722,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                 {m.mode === 'last_stand' ? 'ĐỘC LẬP' : 'TEAM'}
                               </span>
                             </div>
-                            <p className="text-[11px] font-semibold text-slate-600 mt-0.5 leading-snug">
+                            <p
+                              className="text-[11px] font-semibold mt-0.5 leading-snug"
+                              style={{ color: active ? vis.badgeText : '#475569' }}
+                            >
                               {m.description}
                             </p>
                             {active && (
